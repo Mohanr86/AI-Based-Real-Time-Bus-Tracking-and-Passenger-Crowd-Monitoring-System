@@ -1,0 +1,64 @@
+from pydantic import BaseModel, Field, ConfigDict
+from typing import Literal, Annotated
+from uuid import UUID
+
+Name = Annotated[str, Field(min_length=1, max_length=80, pattern=r"^[^\x00-\x1f]+$")]
+
+
+class Data(BaseModel):
+    model_config = ConfigDict(
+        allow_inf_nan=False, str_strip_whitespace=True, extra="forbid"
+    )
+
+
+class Account(Data):
+    name: Name
+    password: str = Field(min_length=10, max_length=128)
+
+
+class Point(Data):
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+
+
+class Station(Point):
+    name: Name
+
+
+class Line(Data):
+    name: Name
+    stops: list[Station] = Field(min_length=2, max_length=200)
+
+
+class Vehicle(Data):
+    number: Name
+    capacity: int = Field(gt=0, le=500)
+    route: int
+    driver: int
+    accessible: bool = False
+
+
+class Selection(Data):
+    bus: int
+
+
+class Provision(Selection):
+    kind: Literal["gps", "camera"]
+
+
+class Packet(Selection):
+    uid: UUID
+    ts: float
+
+
+class Fix(Packet, Point):
+    speed: float | None = Field(None, ge=0, le=180)
+    heading: float | None = Field(None, ge=0, le=360)
+    accuracy: float | None = Field(None, ge=0, le=500)
+
+
+class Delta(Packet):
+    boarded: int = Field(0, ge=0, le=500)
+    alighted: int = Field(0, ge=0, le=500)
+    initial: int | None = Field(None, ge=0, le=1000)
+    confidence: float | None = Field(None, ge=0, le=1)

@@ -1,0 +1,219 @@
+import math, os
+from datetime import datetime
+from zoneinfo import ZoneInfo
+from .models import Stop, Link, GPS, Count, Model, Route, Trip, now
+from ai_engine.learning import predict
+
+TZ = ZoneInfo("Asia/Kolkata")
+LIMITS = list(map(float, os.getenv("THRESHOLDS", "30,60,85,100").split(",")))
+WEIGHTS = list(map(float, os.getenv("WEIGHTS", ".35,.35,.2,.1").split(",")))
+
+
+def crowd(p):
+    if p is None:
+        return "Unavailable"
+    return next(
+        (label for label, t in zip(["Low", "Moderate", "Crowded"], LIMITS) if p < t),
+        "Very crowded" if p <= LIMITS[3] else "Over capacity",
+    )
+
+
+def xy(a, b):
+    return (b.lon - a.lon) * 111195 * math.cos(math.radians(a.lat)), (
+        b.lat - a.lat
+    ) * 111195
+
+
+def distance(a, b):
+    return math.hypot(*xy(a, b))
+
+
+def stations(s, route):
+    return (
+        s.query(Stop)
+        .join(Link, Link.stop == Stop.id)
+        .filter(Link.route == route)
+        .order_by(Link.seq)
+        .all()
+    )
+
+
+def shape(stops):
+    lengths = [0]
+    for a, b in zip(stops, stops[1:]):
+        lengths.append(lengths[-1] + distance(a, b))
+    return lengths
+
+
+def match(fix, stops):
+    options = []
+    progress = 0
+    for a, b in zip(stops, stops[1:]):
+        x, y = xy(a, b)
+        u, v = xy(a, fix)
+        fraction = max(0, min(1, (x * u + y * v) / max(1, x * x + y * y)))
+        size = math.hypot(x, y)
+        options.append(
+            (math.hypot(u - fraction * x, v - fraction * y), progress + fraction * size)
+        )
+        progress += size
+    return min(options)
+
+
+def latest(s, cls, trip):
+    return s.query(cls).filter_by(trip=trip).order_by(cls.ts.desc()).first()
+
+
+def active(s, bus):
+    return s.query(Trip).filter_by(bus=bus, end=None).first()
+
+
+def snapshot(s, bus, private=False):
+    trip = active(s, bus.id)
+    stops = stations(s, bus.route)
+    lengths = shape(stops)
+    fix = latest(s, GPS, trip.id) if trip else None
+    count = latest(s, Count, trip.id) if trip else None
+    online = bool(fix and now() - fix.ts < 90)
+    fresh = bool(count and now() - count.ts < 90)
+    total = count.total if fresh else None
+    pct = round(100 * total / bus.capacity, 2) if fresh else None
+    speed = None
+    if online:
+        speeds = [
+            f.speed
+            for f in s.query(GPS).filter_by(trip=trip.id).filter(GPS.ts >= fix.ts - 120)
+            if f.speed is not None
+        ]
+        if speeds:
+            speed = sum(speeds) / len(speeds)
+    models = {m.kind: m.version for m in s.query(Model).filter_by(active=True)}
+    items = []
+    for stop, pos in zip(stops, lengths):
+        remaining = pos - trip.progress if fix else None
+        eta = None
+        source = "Unavailable"
+        forecast = None
+        features = None
+        if online and remaining >= -30 and fix.offset <= 300:
+            dt = datetime.fromtimestamp(fix.ts, TZ)
+            features = [
+                max(0, remaining),
+                speed if speed is not None else -1,
+                bus.capacity,
+                total if fresh else -1,
+                bus.route,
+                stop.id,
+                dt.hour,
+                dt.weekday(),
+                count.boarded if fresh else -1,
+                count.alighted if fresh else -1,
+            ]
+            prediction = predict(models.get("eta"), features)
+            if prediction:
+                eta = round(prediction[0])
+                source = "XGBoost"
+            elif speed and speed >= 1:
+                eta = round(max(0, remaining) * 3.6 / speed)
+                source = "Stop distance / recent speed"
+            values = predict(models.get("crowd"), features) if fresh else None
+            if values:
+                forecast = dict(
+                    zip(["occupancy", "boarded", "alighted"], map(round, values))
+                )
+                forecast["level"] = crowd(100 * forecast["occupancy"] / bus.capacity)
+        item = dict(
+            id=stop.id,
+            name=stop.name,
+            lat=stop.lat,
+            lon=stop.lon,
+            passed=remaining is not None and remaining < -30,
+            meters=round(max(0, remaining)) if fix else None,
+            eta=eta,
+            source=source,
+            forecast=forecast,
+        )
+        if private:
+            item["features"] = features
+        items.append(item)
+    return dict(
+        id=bus.id,
+        number=bus.number,
+        route=bus.route,
+        line=s.get(Route, bus.route).name,
+        accessible=bus.accessible,
+        capacity=bus.capacity,
+        trip=trip.id if trip else None,
+        online=online,
+        location={
+            k: getattr(fix, k)
+            for k in [
+                "lat",
+                "lon",
+                "speed",
+                "heading",
+                "accuracy",
+                "ts",
+                "source",
+                "offset",
+            ]
+        }
+        if fix
+        else None,
+        progress=round(100 * trip.progress / max(1, lengths[-1])) if fix else None,
+        occupancy=total,
+        percent=pct,
+        crowd=crowd(pct),
+        count_time=count.ts if count else None,
+        count_source=count.source if count else None,
+        confidence=count.confidence if fresh else None,
+        stops=items,
+        models=models,
+    )
+
+
+def rank(fleet, destination, point, accessible):
+    results = []
+    for b in fleet:
+        if not b["online"] or accessible and not b["accessible"]:
+            continue
+        for i, end in enumerate(b["stops"]):
+            if end["name"].casefold() != destination.casefold() or end["eta"] is None:
+                continue
+            options = []
+            for start in b["stops"][:i]:
+                walk = distance(point, type("Stop", (), start))
+                wait = start["eta"]
+                if (
+                    walk > 1500
+                    or wait is None
+                    or walk / 1.3 > wait
+                    or wait >= end["eta"]
+                ):
+                    continue
+                duration = end["eta"] - wait
+                load = (
+                    start["forecast"]["occupancy"] / b["capacity"]
+                    if start["forecast"]
+                    else b["percent"] / 100
+                    if b["percent"] is not None
+                    else 0.75
+                )
+                factors = [wait / 3600, load / 1.25, duration / 7200, walk / 1500]
+                score = sum(w * min(1, x) for w, x in zip(WEIGHTS, factors)) / sum(
+                    WEIGHTS
+                )
+                options.append(
+                    dict(
+                        bus=b,
+                        boarding=start,
+                        destination=end,
+                        walk=round(walk),
+                        wait=wait,
+                        duration=duration,
+                        score=round(score, 5),
+                    )
+                )
+            if options:
+                results.append(min(options, key=lambda r: r["score"]))
+    return sorted(results, key=lambda r: r["score"])
