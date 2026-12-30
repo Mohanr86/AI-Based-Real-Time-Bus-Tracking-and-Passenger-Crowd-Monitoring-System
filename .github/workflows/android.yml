@@ -15,6 +15,8 @@ jobs:
         working-directory: smartbus-ai/mobile
     env:
       NODE_ENV: production
+      CMAKE_BUILD_PARALLEL_LEVEL: 2
+      NODE_OPTIONS: --max-old-space-size=3072
       EXPO_PUBLIC_API_URL: ${{ vars.SMARTBUS_API_ORIGIN }}
       MAPS_KEY: ${{ secrets.ANDROID_MAPS_KEY }}
     steps:
@@ -33,10 +35,12 @@ jobs:
       - shell: bash
         run: |
           cd android
-          if ! ./gradlew :app:assembleRelease --max-workers=2 -PreactNativeArchitectures=arm64-v8a -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g" 2>&1 | tee "$RUNNER_TEMP/build.log"; then
-            grep -E '(^e: |error: |^Execution failed|^ *>|^Could not|^A problem|^Failed|^What went wrong|^CMake Error|^Caused by:)' "$RUNNER_TEMP/build.log" | tail -25 | cut -c1-350 | while IFS= read -r line; do
-              echo "::error::$line"
-            done
+          if ! ./gradlew :app:assembleRelease --max-workers=2 --no-daemon -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.parallel=false -PreactNativeArchitectures=arm64-v8a -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g" 2>&1 | tee "$RUNNER_TEMP/build.log"; then
+            {
+              df -h . | tail -1
+              free -h | tail -2
+              tail -80 "$RUNNER_TEMP/build.log" | grep -v '^> Task' | cut -c1-300
+            } | python -c 'import sys; print("::error::" + sys.stdin.read().replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))'
             exit 1
           fi
           "$ANDROID_HOME/build-tools/$(ls -V "$ANDROID_HOME/build-tools" | tail -1)/apksigner" verify --verbose app/build/outputs/apk/release/app-release.apk
