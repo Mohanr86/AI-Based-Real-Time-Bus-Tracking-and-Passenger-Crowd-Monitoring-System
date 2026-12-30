@@ -16,7 +16,7 @@ Checks executed in the Linux cloud workspace. Only automated tests used syntheti
 
 ## Additional checks
 
-- Both Node tests passed for Android GPS queue isolation, expiry, network failure and recovery. Android export was repeated after a clean dependency install.
+- Both queue tests passed for Android GPS queue isolation, expiry, network failure and recovery. Android export was repeated after a clean dependency install.
 - A temporary Mosquitto broker accepted TLS publishes for GPS, heartbeat and alert topics and rejected both the wrong sensor and a different bus. The password utility warned about temporary file ownership. Use deployment-specific permissions for the production broker.
 - All four training targets returned insufficient data with zero operational rows. The retention dry run reported zero eligible records. No operational history was purged.
 - The web and mobile npm audits both returned zero vulnerabilities. Python pip check verified dependency consistency only.
@@ -25,11 +25,13 @@ Checks executed in the Linux cloud workspace. Only automated tests used syntheti
 
 A fresh mobile audit reproduced 10 affected dependency entries (5 high and 5 moderate). Expo SDK 58.1.5, React Native 0.88.2, React 19.3 and aligned Expo modules removed the old dependency chains. The last three findings shared a minimatch dependency under @expo/fingerprint. A scoped override pins that dependency to 11.0.31. Reassess the override on future Expo upgrades.
 
-After npm ci, the full npm audit reported zero vulnerabilities. npm ls, both mobile queue tests, Android fingerprint generation, Expo native prebuild and Hermes export passed. The generated manifest contains removal directives for audio recording, external storage read/write and overlay permissions. The network proxy blocked the online Expo version endpoint, so the dependency check used Expo's bundled SDK compatibility data. The audit itself ran online. These checks cover the npm dependency tree and selected build behavior. They do not certify native dependencies or replace testing on a device.
+After npm ci, the full npm audit reported zero vulnerabilities. npm ls, both mobile queue tests, HTTPS origin validation, Android fingerprint generation, Expo native prebuild and Hermes export passed. The generated manifest contains removal directives for audio recording, external storage read/write and overlay permissions. The network proxy blocked the online Expo version endpoint, so the dependency check used Expo's bundled SDK compatibility data. The audit itself ran online. These checks cover the npm dependency tree and selected build behavior. They do not certify native dependencies or replace testing on a device.
 
-### Native build boundary
+### Native build verification
 
-With SDK platform 37.0, the NDK and CMake installed, Gradle compiled the Expo and React Native build plugins. Debug APK assembly for arm64-v8a stopped during dependency resolution. Maven Central redirects react-android-0.88.2-debug.aar to repo.reactnative.dev, which returned HTTP 403 through the cloud proxy. Allow that domain for the native build and run npm run android on a connected development machine. No installable APK or device runtime is claimed.
+The cloud proxy blocks repo.reactnative.dev. [GitHub Actions run 52782008736](https://github.com/Mohanr86/AI-Based-Real-Time-Bus-Tracking-and-Passenger-Crowd-Monitoring-System/actions/runs/52782008736) built and verified the [native ARM64 APK archive](https://github.com/Mohanr86/AI-Based-Real-Time-Bus-Tracking-and-Passenger-Crowd-Monitoring-System/actions/runs/52782008736/artifacts/18255191833) from 7e820f8. The Expo SDK 58 integration requires compatible Worklets and Reanimated versions, pinned to 0.13.3 and 4.7.1. The workflow checked the APK signature, alignment, launcher, package, ABI, permissions, release flag, ZIP integrity and bundled JS before upload.
+
+GitHub reports archive SHA-256 `90129dfc081b8b70c70808ea903b0f4deebc7e2fa87113875927eed8af136d0b`. The workspace could not download the artifact from blob storage for a second verification. The separate Lite APK passed local signing and archive checks. Browser tests exercised its bundled assets at 390 × 850 against Compose. Neither build was installed on hardware or an emulator.
 
 ## Evaluation status
 

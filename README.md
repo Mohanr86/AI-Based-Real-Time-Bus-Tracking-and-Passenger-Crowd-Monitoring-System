@@ -1,5 +1,12 @@
 # SmartBus AI
 
+## Android test builds
+
+[Download the native ARM64 APK archive](https://github.com/Mohanr86/AI-Based-Real-Time-Bus-Tracking-and-Passenger-Crowd-Monitoring-System/actions/runs/52782008736/artifacts/18255191833) while signed in to GitHub. Extract app-release.apk and install on an ARM64 Android phone. This test-signed build works without Metro. Enter your operator’s trusted HTTPS server origin on first launch. The native map requires a Maps key at build time. The [operator guide](smartbus-ai/docs/operations.md) covers configuration, signing and rebuilding after the artifact expires.
+
+[SmartBus Lite APK](smartbus-ai/releases/SmartBus-Lite.apk) bundles the web interface and supports foreground location only. Neither package includes a backend.
+
+
 Chennai bus tracking and passenger crowd monitoring. This is a runnable development release. It starts with an empty fleet. The project has no official MTC affiliation and ships no live feed, passenger records, credentials or model weights.
 
 ## Start locally
