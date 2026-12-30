@@ -63,3 +63,20 @@ class Delta(Packet):
     alighted: int = Field(0, ge=0, le=500)
     initial: int | None = Field(None, ge=0, le=1000)
     confidence: float | None = Field(None, ge=0, le=1)
+
+
+class Preferences(Data):
+    accessible: bool = False
+    transfers: bool = True
+    alerts: bool = True
+    walk: int = Field(default=1500, ge=50, le=1500)
+    theme: Literal["light", "dark"] = "light"
+
+
+class Journey(Selection):
+    departure: float
+    arrival: float
+
+
+class Issue(Data):
+    message: str = Field(min_length=4, max_length=300)

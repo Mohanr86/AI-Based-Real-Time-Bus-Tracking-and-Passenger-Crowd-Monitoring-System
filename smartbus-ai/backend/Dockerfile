@@ -7,3 +7,5 @@ COPY alembic.ini .
 COPY backend backend
 COPY ai_engine ai_engine
 CMD ["sh","-c","alembic upgrade head && exec uvicorn backend.app.main:app --host 0.0.0.0"]
+COPY scripts scripts
+COPY iot/bridge.py iot/bridge.py

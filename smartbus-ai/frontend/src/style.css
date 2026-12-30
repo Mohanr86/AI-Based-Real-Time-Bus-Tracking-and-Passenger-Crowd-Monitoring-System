@@ -253,3 +253,62 @@ p,
     padding: 7px 12px;
   }
 }
+.records {
+  overflow: auto;
+  max-height: 325px;
+}
+.records p {
+  padding-block: 6px;
+  border-bottom: 1px solid #91a1b233;
+}
+button:disabled {
+  cursor: not-allowed;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  background: #0c1c27;
+  color: #ecf5fa;
+  --teal: #08786c;
+}
+[data-theme="dark"]
+  :is(
+    article,
+    form,
+    aside,
+    .empty,
+    .plain,
+    .legend,
+    select,
+    textarea,
+    input:not([type="checkbox"]),
+    .search
+  ) {
+  background: #182f3f;
+  color: #f1f6f8;
+  border-color: #3d596c;
+}
+[data-theme="dark"] :is(p, .mute) {
+  color: #b7ccd7;
+}
+[data-theme="dark"] :is(small, summary) {
+  color: #7be5c8;
+}
+[data-theme="dark"] .selected {
+  border-color: #7be5c8;
+}
+[data-theme="dark"] .leaflet-popup-content {
+  color: #152c34;
+}
+@media print {
+  header,
+  button,
+  form {
+    display: none;
+  }
+  .gridcards {
+    display: block;
+  }
+  article {
+    break-inside: avoid;
+  }
+}

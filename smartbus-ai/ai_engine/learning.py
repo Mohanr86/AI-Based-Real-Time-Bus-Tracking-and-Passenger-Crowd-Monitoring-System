@@ -148,6 +148,12 @@ def predict(version, features):
         return None
     import pandas as pd
 
-    return [
-        max(0, float(m.predict(pd.DataFrame([features]))[0])) for m in load(version)
-    ]
+    try:
+        return [
+            max(0, float(m.predict(pd.DataFrame([features]))[0])) for m in load(version)
+        ]
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).warning("Unable to infer with model %s", version)
+        return None

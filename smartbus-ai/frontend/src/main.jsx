@@ -1,3 +1,4 @@
+import { Management, dateLabel, FleetEditor } from "./Operations";
 /* eslint react/jsx-uses-react: "error" */
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -42,6 +43,8 @@ import "./style.css";
 const api = axios.create({ baseURL: "/api/v1" });
 const useStore = create((set) => ({
   fleet: [],
+  prefs: null,
+  notes: [],
   online: false,
   user: null,
   error: "",
@@ -49,9 +52,41 @@ const useStore = create((set) => ({
 }));
 api.interceptors.request.use((c) => {
   const u = useStore.getState().user;
-  if (u) c.headers.Authorization = "Bearer " + u.token;
+  if (u) {
+    c.headers.Authorization = "Bearer " + u.token;
+    c.session = u.id;
+  }
   return c;
 });
+let renewing = null;
+api.interceptors.response.use(
+  (r) => r,
+  async (e) => {
+    const current = useStore.getState().user,
+      config = e.config;
+    if (
+      e.response?.status !== 401 ||
+      !current ||
+      config.session !== current.id ||
+      config.retried ||
+      config.url === "/auth/login"
+    )
+      throw e;
+    config.retried = true;
+    if (!renewing)
+      renewing = axios
+        .post("/api/v1/auth/refresh", null, {
+          headers: { Authorization: "Bearer " + current.refresh_token },
+        })
+        .finally(() => {
+          renewing = null;
+        });
+    const { data } = await renewing;
+    if (useStore.getState().user?.refresh_token !== data.refresh_token) throw e;
+    useStore.setState({ user: data });
+    return api(config);
+  },
+);
 const fail = (e) =>
   useStore.setState({
     error: String(
@@ -76,14 +111,21 @@ function Follow({ bus }) {
   return null;
 }
 function Explore({ saved = false }) {
-  const { fleet, user, online } = useStore();
-  const [query, Q] = useState(""),
+  const { fleet, user, online, prefs } = useStore();
+  const [order, Order] = useState("live"),
+    [query, Q] = useState(""),
     [id, select] = useState(null),
     [favorites, F] = useState([]),
+    [savedLines, SL] = useState([]),
     [position, P] = useState(null),
     [results, R] = useState(null),
     [near, N] = useState([]);
   useEffect(() => {
+    if (user)
+      api
+        .get("/favorites/routes")
+        .then((r) => SL(r.data))
+        .catch(fail);
     if (user)
       api
         .get("/favorites")
@@ -92,11 +134,18 @@ function Explore({ saved = false }) {
   }, [user]);
   const rows = fleet.filter(
     (b) =>
-      (!saved || favorites.includes(b.id)) &&
+      (!saved || favorites.includes(b.id) || savedLines.includes(b.route)) &&
       [b.number, b.line, ...b.stops.map((s) => s.name)]
         .join(" ")
         .toLowerCase()
         .includes(query.toLowerCase()),
+  );
+  rows.sort((a, b) =>
+    order === "crowd"
+      ? (a.percent ?? Infinity) - (b.percent ?? Infinity)
+      : order === "route"
+        ? a.line.localeCompare(b.line, undefined, { numeric: true })
+        : Number(b.online) - Number(a.online),
   );
   const bus = rows.find((b) => b.id === id);
   function locate() {
@@ -116,7 +165,11 @@ function Explore({ saved = false }) {
       R(
         (
           await api.get("/recommendations", {
-            params: { ...position, ...Object.fromEntries(form) },
+            params: {
+              ...position,
+              ...Object.fromEntries(form),
+              transfers: form.has("transfers"),
+            },
           })
         ).data,
       );
@@ -169,13 +222,40 @@ function Explore({ saved = false }) {
               ))}
             </datalist>
             <label>
-              <input type="checkbox" name="accessible" value="true" />{" "}
+              <input
+                key={String(prefs?.accessible)}
+                type="checkbox"
+                name="accessible"
+                value="true"
+                defaultChecked={prefs?.accessible}
+              />{" "}
               Accessible buses only
             </label>
-            <button disabled={!position}>Compare direct buses</button>
+            <label>
+              <input
+                key={String(prefs?.transfers)}
+                type="checkbox"
+                name="transfers"
+                defaultChecked={prefs?.transfers ?? true}
+              />{" "}
+              Allow one transfer
+            </label>
+            <label>
+              Maximum walk (m)
+              <input
+                key={prefs?.walk}
+                required
+                type="number"
+                min="50"
+                max="1500"
+                name="walk"
+                defaultValue={prefs?.walk ?? 1500}
+              />
+            </label>
+            <button disabled={!position}>Compare buses</button>
           </form>
           {results?.length === 0 && (
-            <p>No reachable direct service with a current ETA.</p>
+            <p>No reachable service with a current ETA.</p>
           )}
           {results?.map((r, i) => (
             <button
@@ -189,6 +269,17 @@ function Explore({ saved = false }) {
               {r.boarding.name} · Walk {r.walk} m · Wait {mins(r.wait)} · Ride{" "}
               {mins(r.duration)} · {r.bus.crowd} now · Forecast{" "}
               {r.boarding.forecast?.level || "unavailable"}
+              {r.transfer &&
+                " · Change at " +
+                  r.transfer.stop +
+                  " to " +
+                  r.transfer.number +
+                  " (" +
+                  mins(r.transfer.wait) +
+                  " connection, " +
+                  r.transfer.crowd +
+                  ")"}{" "}
+              · Arrive in {mins(r.destination.eta)}
             </button>
           ))}
         </details>
@@ -213,6 +304,17 @@ function Explore({ saved = false }) {
                   : "Registered services will appear here when the fleet operator adds them."}
             </p>
           </div>
+        )}
+        {!!rows.length && (
+          <select
+            aria-label="Sort buses"
+            value={order}
+            onChange={(e) => Order(e.target.value)}
+          >
+            <option value="live">Live first</option>
+            <option value="crowd">Least crowded first</option>
+            <option value="route">Route number</option>
+          </select>
         )}
         {rows.map((b) => (
           <article className={id === b.id ? "selected" : ""} key={b.id}>
@@ -245,6 +347,19 @@ function Explore({ saved = false }) {
             <p>
               Crowd · {b.crowd} {b.percent != null && b.percent + "%"}
             </p>
+            {user && id === b.id && (
+              <button
+                onClick={() =>
+                  api
+                    .post("/favorites/routes/" + b.route)
+                    .then((r) => SL(r.data))
+                    .catch(fail)
+                }
+              >
+                {savedLines.includes(b.route) ? "Unsave" : "Save"} route{" "}
+                {b.line}
+              </button>
+            )}
             {id === b.id && (
               <>
                 <p>
@@ -382,18 +497,106 @@ const credentials = (
   </>
 );
 function Account() {
-  const { set, user } = useStore(),
+  const { set, user, prefs, notes } = useStore(),
     go = useNavigate();
   if (user)
     return (
       <main className="panel">
         <h1>{user.name}</h1>
+        <div className="gridcards">
+          {prefs && (
+            <Form
+              key={JSON.stringify(prefs)}
+              title="Save preferences"
+              run={async (a) => {
+                const r = await api.put("/preferences", {
+                  ...a,
+                  accessible: !!a.accessible,
+                  transfers: !!a.transfers,
+                  alerts: !!a.alerts,
+                });
+                set({ prefs: r.data });
+              }}
+            >
+              <label>
+                <input
+                  type="checkbox"
+                  name="accessible"
+                  defaultChecked={prefs.accessible}
+                />{" "}
+                Accessible buses only
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  name="transfers"
+                  defaultChecked={prefs.transfers}
+                />{" "}
+                Allow one transfer
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  name="alerts"
+                  defaultChecked={prefs.alerts}
+                />{" "}
+                Service alerts for saved buses and routes
+              </label>
+              <label>
+                Maximum walk (m)
+                <input
+                  name="walk"
+                  required
+                  type="number"
+                  min="50"
+                  max="1500"
+                  defaultValue={prefs.walk}
+                />
+              </label>
+              <label>
+                Theme
+                <select name="theme" defaultValue={prefs.theme}>
+                  <option value="light">Light</option>
+                  <option value="dark">Dark</option>
+                </select>
+              </label>
+            </Form>
+          )}
+          <article>
+            <h2>Service notifications</h2>
+            {!notes.length && <p>No notifications yet</p>}
+            {notes.map((n) => (
+              <div key={n.id}>
+                <p>{dateLabel(n.ts)} IST</p>
+                {n.message}
+                {!n.seen && (
+                  <button
+                    onClick={() =>
+                      api
+                        .post("/notifications/" + n.id + "/read")
+                        .then(() =>
+                          set({
+                            notes: notes.map((a) =>
+                              a.id === n.id ? { ...a, seen: true } : a,
+                            ),
+                          }),
+                        )
+                        .catch(fail)
+                    }
+                  >
+                    Mark read
+                  </button>
+                )}
+              </div>
+            ))}
+          </article>
+        </div>
         <button
           onClick={() =>
             api
               .post("/auth/logout")
               .then(() => {
-                set({ user: null });
+                set({ user: null, prefs: null, notes: [] });
                 go("/");
               })
               .catch(fail)
@@ -429,13 +632,23 @@ function Account() {
 }
 function Driver() {
   const { fleet } = useStore();
-  const [ids, I] = useState([]),
+  const [plans, Plans] = useState([]),
+    [ids, I] = useState([]),
     [tracking, T] = useState(null);
   useEffect(() => {
-    api
-      .get("/assigned")
-      .then((r) => I(r.data.map((b) => b.id)))
-      .catch(fail);
+    function refresh() {
+      api
+        .get("/schedules")
+        .then((r) => Plans(r.data))
+        .catch(fail);
+      api
+        .get("/assigned")
+        .then((r) => I(r.data.map((b) => b.id)))
+        .catch(fail);
+    }
+    refresh();
+    const interval = setInterval(refresh, 20000);
+    return () => clearInterval(interval);
   }, []);
   useEffect(() => {
     if (!tracking) return;
@@ -469,12 +682,59 @@ function Driver() {
             <h2>
               {b.number} · {b.line}
             </h2>
+            <p>
+              GPS {b.online ? "online" : "offline"} · {b.occupancy ?? "—"} /{" "}
+              {b.capacity} aboard · {b.crowd}
+            </p>
+            {b.percent > 100 && <strong role="alert">Over capacity</strong>}
+            <p>
+              Next ·{" "}
+              {b.stops
+                .filter((s) => !s.passed)
+                .slice(0, 3)
+                .map((p) => p.name + " (" + mins(p.eta) + ")")
+                .join(" → ")}
+            </p>
+            {!b.trip &&
+              plans
+                .filter(
+                  (p) =>
+                    p.bus === b.id && !p.trip && p.arrival > Date.now() / 1000,
+                )
+                .map((p) => (
+                  <button
+                    key={p.id}
+                    disabled={p.departure > Date.now() / 1000 + 1800}
+                    onClick={() =>
+                      api
+                        .post("/trips/start?schedule_id=" + p.id, { bus: b.id })
+                        .catch(fail)
+                    }
+                  >
+                    Start scheduled · {dateLabel(p.departure)} IST
+                  </button>
+                ))}
             {b.trip ? (
               <>
                 <button onClick={() => T(tracking === b.id ? null : b.id)}>
                   <Navigation />
                   {tracking === b.id ? "Stop sharing" : "Share GPS"}
                 </button>
+                <Form
+                  title="Report issue"
+                  run={async (a) => {
+                    await api.post("/trips/" + b.trip + "/issue", a);
+                    return "Sent to operations";
+                  }}
+                >
+                  <textarea
+                    required
+                    name="message"
+                    minLength="4"
+                    maxLength="300"
+                    placeholder="Report only when safely stopped"
+                  />
+                </Form>
                 <Form
                   title="Calibrate count"
                   run={async (a) => {
@@ -526,6 +786,12 @@ function Admin() {
             "models/status",
             "admin/analytics?days=" + days,
             "admin/devices",
+            "schedules",
+            "admin/audit",
+            "admin/users",
+            "admin/insights?days=" + days,
+            "trips",
+            "admin/fleet",
           ].map((p) => api.get("/" + p).then((r) => r.data)),
         ),
       );
@@ -539,7 +805,20 @@ function Admin() {
     return () => clearInterval(t);
   }, [days]);
   if (!data) return <p>Loading fleet…</p>;
-  const [routes, drivers, alerts, models, stats, devices] = data;
+  const [
+    routes,
+    drivers,
+    alerts,
+    models,
+    stats,
+    devices,
+    plans,
+    audit,
+    users,
+    report,
+    trips,
+    managed,
+  ] = data;
   const save = (path) => async (body) => {
     const { data } = await api.post("/" + path, body);
     reload();
@@ -642,9 +921,39 @@ function Admin() {
           {alerts.map((a) => (
             <p key={a.id}>
               {when(a.ts)} IST · Bus {a.bus} · {a.reason}
+              {a.resolved ? (
+                " · Resolved"
+              ) : (
+                <button
+                  onClick={() =>
+                    api
+                      .post("/admin/alerts/" + a.id + "/resolve")
+                      .then(reload)
+                      .catch(fail)
+                  }
+                >
+                  Resolve
+                </button>
+              )}
             </p>
           ))}
         </article>
+        <FleetEditor {...{ api, reload, fail, managed, routes, drivers }} />
+        <Management
+          {...{
+            api,
+            fail,
+            Form,
+            options,
+            reload,
+            fleet,
+            plans,
+            audit,
+            users,
+            report,
+            trips,
+          }}
+        />
         <Form title="Create driver" run={save("admin/drivers")}>
           {credentials}
         </Form>
@@ -706,7 +1015,12 @@ function Admin() {
                   .catch(fail)
               }
             >
-              Revoke {d.kind} #{d.id} · bus {d.bus}
+              Revoke {d.kind} #{d.id} · bus {d.bus} ·{" "}
+              {d.last_seen
+                ? Date.now() / 1000 - d.last_seen < 90
+                  ? "Online"
+                  : "Last seen " + dateLabel(d.last_seen)
+                : "No data"}
             </button>
           ))}
         </article>
@@ -721,7 +1035,8 @@ function Admin() {
           ))}
           {models.map((m) => (
             <div key={m.id}>
-              {m.kind} #{m.id} {JSON.stringify(m.metrics)}
+              {m.kind} #{m.id} {!m.available && " · Artifact missing"}{" "}
+              {JSON.stringify(m.metrics)}
               {m.active ? (
                 " Active"
               ) : (
@@ -741,7 +1056,38 @@ function Admin() {
   );
 }
 function App() {
-  const { user, set, error } = useStore();
+  const { user, set, error, prefs, notes } = useStore();
+  useEffect(() => {
+    document.documentElement.dataset.theme = prefs?.theme || "light";
+  }, [prefs]);
+  useEffect(() => {
+    if (!user) return;
+    let alive = true;
+    api
+      .get("/preferences")
+      .then((r) => alive && set({ prefs: r.data }))
+      .catch(fail);
+    function check() {
+      api
+        .get("/notifications")
+        .then((r) => alive && set({ notes: r.data }))
+        .catch((e) => {
+          if (alive && e.response?.status === 401)
+            set({
+              user: null,
+              notes: [],
+              prefs: null,
+              error: "Session expired. Please sign in again.",
+            });
+        });
+    }
+    check();
+    const t = setInterval(check, 15000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [user]);
   useEffect(() => {
     let socket,
       timer,
@@ -793,6 +1139,11 @@ function App() {
           <NavLink to="/account">
             <UserRound />
             {user?.name || "Sign in"}
+            {notes.some((n) => !n.seen) && (
+              <span className="pill">
+                {notes.filter((n) => !n.seen).length} new
+              </span>
+            )}
           </NavLink>
         </nav>
       </header>

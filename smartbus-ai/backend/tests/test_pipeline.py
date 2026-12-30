@@ -48,3 +48,26 @@ def test_training_roundtrip(tmp_path, monkeypatch):
         assert len(learning.predict(result["version"], rows[0][3])) == (
             1 if kind == "eta" else 3
         )
+
+
+def test_unavailable_artifact(monkeypatch, tmp_path):
+    monkeypatch.setattr(learning, "ROOT", tmp_path)
+    assert learning.predict("missing", [1]) is None
+
+
+def test_detector_and_tracker():
+    """Raw YOLOX test tensor, no live model or video."""
+    import supervision as sv
+
+    session = Mock()
+    session.get_inputs.return_value = [Mock()]
+    head = np.zeros((1, 3549, 85), dtype=np.float32)
+    head[0, 0, :6] = [11, 12, 1.4, 2, 0.95, 0.92]
+    session.run.return_value = [head]
+    tracker = sv.ByteTrack()
+    frame = np.zeros((416, 416, 3), dtype=np.uint8)
+    first = tracker.update_with_detections(detect(session, frame, 416))
+    assert len(first) == 1
+    head[0, 0, 1] += 0.25
+    second = tracker.update_with_detections(detect(session, frame, 416))
+    assert first.tracker_id.tolist() == second.tracker_id.tolist()

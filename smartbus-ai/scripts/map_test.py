@@ -57,17 +57,58 @@ def exercise(root, password):
             page = browser.new_page()
             page.set_default_timeout(12000)
             page.route("https://tile.openstreetmap.org/**", lambda r: r.abort())
+            errors = []
+            page.on(
+                "pageerror",
+                lambda exc: (print(str(exc), flush=True), errors.append(str(exc))),
+            )
             page.goto(root)
+
+            def signin(name):
+                page.get_by_role("link", name="Sign in").click()
+                page.get_by_placeholder("Username").first.fill(name)
+                page.locator("input[type=password]").first.fill(password)
+                page.get_by_role("button", name="Sign in").click()
+
+            signin("admin")
+            page.get_by_text("Audit history").wait_for()
+            page.get_by_text("Prediction errors").wait_for()
+            with page.expect_download() as download:
+                page.get_by_role("button", name="CSV").click()
+            assert "TestBus" in download.value.path().read_text()
+            page.evaluate("window.print=()=>window.printRequested=true")
+            page.get_by_role("button", name="Print / PDF").click()
+            assert page.evaluate("window.printRequested")
+            assert page.pdf().startswith(b"%PDF")
+            page.get_by_role("link", name="admin").click()
+            page.get_by_label("Theme").select_option("dark")
+            page.get_by_role("button", name="Save preferences").click()
+            page.wait_for_selector("html[data-theme=dark]")
+            page.get_by_role("button", name="Sign out").click()
+            signin("test")
+            page.get_by_placeholder("Report only when safely stopped").fill(
+                "Check tyres"
+            )
+            page.get_by_role("button", name="Report issue").click()
+            page.get_by_text("Sent to operations").wait_for()
+            page.get_by_role("link", name="Explore").click()
             page.get_by_text("1 live buses", exact=False).wait_for()
             page.locator("button").filter(has_text="TestBus").click()
             page.get_by_text("10 / 40 passengers", exact=False).wait_for()
             page.locator(
                 ".leaflet-overlay-pane circle, .leaflet-overlay-pane path"
             ).first.wait_for()
+            page.get_by_role("button", name="Save route TestRoute").click()
+            page.get_by_role("button", name="Unsave route TestRoute").wait_for()
             send("gps", lat=13, lon=80.01, speed=22)
             page.get_by_text("50% complete", exact=False).wait_for()
             post("trips/" + str(trip["id"]) + "/end")
             page.get_by_text("Off duty", exact=False).wait_for()
+            page.set_viewport_size({"width": 390, "height": 844})
+            page.wait_for_function(
+                "document.documentElement.scrollWidth <= window.innerWidth"
+            )
+            assert not errors, errors
             browser.close()
             print("PASS: isolated telemetry, count, live map, progress and end trip")
 

@@ -198,48 +198,83 @@ def snapshot(s, bus, private=False):
     )
 
 
-def rank(fleet, destination, point, accessible):
-    results = []
-    for b in fleet:
-        if not b["online"] or accessible and not b["accessible"]:
-            continue
-        for i, end in enumerate(b["stops"]):
-            if end["name"].casefold() != destination.casefold() or end["eta"] is None:
-                continue
-            options = []
-            for start in b["stops"][:i]:
-                walk = distance(point, SimpleNamespace(**start))
-                wait = start["eta"]
-                if (
-                    walk > 1500
-                    or wait is None
-                    or walk / 1.3 > wait
-                    or wait >= end["eta"]
-                ):
+def load_factor(bus, stop):
+    if stop["forecast"]:
+        return stop["forecast"]["occupancy"] / bus["capacity"]
+    return bus["percent"] / 100 if bus["percent"] is not None else 0.75
+
+
+def rank(fleet, destination, point, accessible, transfers=True, walk_limit=1500):
+    """Index onward services by shared stop ID. Require two minutes to change vehicles."""
+    from collections import defaultdict
+
+    eligible = [b for b in fleet if b["online"] and (not accessible or b["accessible"])]
+    onward = defaultdict(list)
+    target = destination.strip().casefold()
+
+    def usable(stop):
+        return stop["eta"] is not None and not stop["passed"]
+
+    if transfers:
+        for b in eligible:
+            for i, end in enumerate(b["stops"]):
+                if not usable(end) or end["name"].casefold() != target:
                     continue
-                duration = end["eta"] - wait
-                load = (
-                    start["forecast"]["occupancy"] / b["capacity"]
-                    if start["forecast"]
-                    else b["percent"] / 100
-                    if b["percent"] is not None
-                    else 0.75
-                )
-                factors = [wait / 3600, load / 1.25, duration / 7200, walk / 1500]
-                score = sum(w * min(1, x) for w, x in zip(WEIGHTS, factors)) / sum(
-                    WEIGHTS
-                )
-                options.append(
-                    dict(
-                        bus=b,
-                        boarding=start,
-                        destination=end,
-                        walk=round(walk),
-                        wait=wait,
-                        duration=duration,
-                        score=round(score, 5),
+                for start in b["stops"][:i]:
+                    if usable(start) and start["eta"] < end["eta"]:
+                        onward[start["id"]].append((b, start, end))
+    best = {}
+    for b in eligible:
+        for i, start in enumerate(b["stops"]):
+            if not usable(start):
+                continue
+            walk = distance(point, SimpleNamespace(**start))
+            wait = start["eta"]
+            if walk > walk_limit or walk / 1.3 > wait:
+                continue
+            for stop in b["stops"][i + 1 :]:
+                if not usable(stop) or stop["eta"] <= wait:
+                    continue
+                direct = stop["name"].casefold() == target
+                legs = [(None, None, stop)] if direct else onward.get(stop["id"], [])
+                for second, change, end in legs:
+                    gap = 0
+                    load = load_factor(b, start)
+                    connection = None
+                    if second:
+                        gap = change["eta"] - stop["eta"]
+                        if second["id"] == b["id"] or not 120 <= gap <= 1800:
+                            continue
+                        load = max(load, load_factor(second, change))
+                        connection = dict(
+                            bus=second["id"],
+                            number=second["number"],
+                            line=second["line"],
+                            stop=stop["name"],
+                            wait=gap,
+                            crowd=second["crowd"],
+                            forecast=change["forecast"],
+                        )
+                    ride = end["eta"] - wait - gap
+                    factors = [
+                        (wait + gap) / 3600,
+                        load / 1.25,
+                        ride / 7200,
+                        walk / 1500,
+                    ]
+                    score = sum(w * min(1, x) for w, x in zip(WEIGHTS, factors)) / sum(
+                        WEIGHTS
                     )
-                )
-            if options:
-                results.append(min(options, key=lambda r: r["score"]))
-    return sorted(results, key=lambda r: r["score"])
+                    key = (b["id"], second["id"] if second else None)
+                    if key not in best or score < best[key]["score"]:
+                        best[key] = dict(
+                            bus=b,
+                            boarding=start,
+                            destination=end,
+                            walk=round(walk),
+                            wait=wait,
+                            duration=ride,
+                            transfer=connection,
+                            score=round(score, 5),
+                        )
+    return sorted(best.values(), key=lambda r: (r["score"], bool(r["transfer"])))[:20]

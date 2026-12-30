@@ -26,8 +26,14 @@ The web client, [OpenAPI schema](smartbus-ai/docs/openapi.json) and interactive 
 1. In Operations create a driver with a unique username and a password of at least ten characters. Create a route with at least two verified stops in travel order, one per line in the form `name,latitude,longitude`. Use separate routes for each direction. Register a bus with its actual capacity, driver and route.
 2. Sign in as that driver in another browser. Start a trip and share GPS while stationary or have an assistant operate the device. Browser tracking requires a secure context and the tab to remain open. Allow location access. The web client sends km/h and UTC epoch seconds. The Android client also supports background tracking.
 3. Calibrate the observed onboard count. For automated updates follow the [device guide](smartbus-ai/docs/operations.md). With no count for 90 seconds the displayed count becomes unavailable. Stop and recalibrate if the camera disconnects or misses crossings.
-4. In Explore search by route, vehicle or stop. Open a service to follow the marker. Plan a trip using location permission and an exact destination stop name. Results require a reachable boarding point within 1.5 km, current GPS and usable arrival estimates. If no suitable bus exists the list is empty. Register a passenger account to save favorites.
+4. In Explore search by route, vehicle or stop. Open a service to follow the marker. Plan a trip using location permission and an exact destination stop name. Results require a reachable boarding point within 1.5 km, current GPS and usable arrival estimates. If no suitable bus exists the list is empty. Sign in to save buses or whole routes. Your profile controls maximum walking distance, transfers, accessibility, theme and service notifications.
 5. Review alerts and demand in Operations. End the trip from the driver screen. For an automated demonstration without hardware use the isolated map test below.
+
+## Continuing from the first release
+
+Back up the database before upgrading. Rebuild Compose or run `alembic upgrade head` for a local install. Existing sessions require a new login. The new operations migration preserves prior trips. Historical trips without a recorded route inherit the current bus route during this upgrade.
+
+See the [operator guide](smartbus-ai/docs/operations.md) for the optional Mosquitto, camera, bridge, training and GTFS profiles. Review the [security findings](smartbus-ai/docs/verification.md) before deploying Android.
 
 ## Development and tests
 
@@ -52,6 +58,8 @@ python -m pytest -q backend/tests
 python -m pip install playwright==1.62.0
 # Set CHROMIUM if your browser is outside /usr/bin/chromium
 python scripts/map_test.py
+node --test mobile/delivery.test.mjs
+python scripts/mqtt_test.py
 # With ADMIN_PASSWORD exported and Compose running
 BASE_URL=http://127.0.0.1:8080 python scripts/browser_test.py
 ```
@@ -64,6 +72,6 @@ BASE_URL=http://127.0.0.1:8080 python scripts/browser_test.py
 | Passenger counts | Local YOLOX ONNX decoder, ByteTrack, per-door line crossing, authenticated aggregate events, calibration and capacity alerts | Supply approved weights and authorized cameras. Validate occlusion, direction, missed crossings and duplicate tracks. |
 | Arrival estimates | XGBoost training, provider fallback, then labeled stop-distance and recent-speed estimate | No local trained model. Baseline uses straight segments between stops. OSRM helper is separate. |
 | Crowd forecasting | LightGBM stop and 15/30 minute training, model registry and review, forecast fields | Requires completed measured trips and independent validation. No accuracy claims. |
-| Recommendations and fleet | Direct-service ranking, accessibility, favorites, driver assignment, alerts, charts, reports and device revocation | Transfer search, full demand heatmaps, schedule delay analysis and comprehensive historical reports remain open. |
+| Recommendations and fleet | Direct and one-transfer ranking, accessibility, favorites, inbox, assignments, schedules, device health, audit logs and demand charts | Field validation, multi-transfer planning and larger-scale historical reporting remain open. |
 
 See [operations and hardware](smartbus-ai/docs/operations.md), [architecture diagrams](smartbus-ai/docs/architecture.md) and [verification report](smartbus-ai/docs/verification.md). The single Expo app switches between passenger and driver experiences. Administration is web-based.

@@ -2,9 +2,9 @@
 
 ## Security and transport
 
-Keep .env, certificates, device keys and model files outside source control. Set unique high-entropy credentials. Use a TLS terminator in front of Nginx. Restrict API documentation and operator endpoints at the network boundary. Sessions use one-hour HS256 JWTs with Argon2 password hashes. Refresh with a valid token before expiry. Logout invalidates the account's tokens. Device keys are opaque, stored hashed, scoped to bus and sensor type and displayed once. Revoke and reissue after reassignment or compromise. Valkey stores rate-limit state. Check proxy IP forwarding and connection limits before a multi-user rollout. Use separate least-privilege database roles in production.
+Keep .env, certificates, device keys and model files outside source control. Set unique high-entropy credentials. Use a TLS terminator in front of Nginx. Restrict API documentation and operator endpoints at the network boundary. Sessions use one-hour HS256 JWTs with Argon2 password hashes. Login also returns a separate seven-day refresh JWT. Send it as the bearer token to POST /api/v1/auth/refresh. Refreshing preserves its original expiry. The web client keeps credentials in memory and the Android client uses SecureStore. Logout invalidates the account's tokens. Device keys are opaque, stored hashed, scoped to bus and sensor type and displayed once. Revoke and reissue after reassignment or compromise. Valkey stores rate-limit state. Check proxy IP forwarding and connection limits before a multi-user rollout. Use separate least-privilege database roles in production.
 
-The API accepts UTC epoch seconds. GPS speed is km/h, heading degrees, accuracy meters. Use a new UUID per event. The backend rejects duplicate, stale and out-of-order telemetry. GPS expires after 90 seconds. An offset above 300 m suppresses predictions and triggers a deviation alert. Support for durable offline replay is pending. Missing packets require operator review. Only a driver assigned to the bus can start its trip. End trips before changing assignments.
+The API accepts UTC epoch seconds. GPS speed is km/h, heading degrees, accuracy meters. Use a new UUID per event. The backend rejects duplicate, stale and out-of-order telemetry. GPS expires after 90 seconds. An offset above 300 m suppresses predictions and triggers a deviation alert. Android retains up to six recent GPS updates in SecureStore and retries them on the next fix within 110 seconds. Pause or sign-out clears this buffer. Other sensors still need independent offline recovery. Missing packets require operator review. Only a driver assigned to the bus can start its trip. End trips before changing assignments.
 
 ### Android
 
@@ -18,7 +18,7 @@ Mount one camera per disjoint doorway. Start a trip and calibrate before running
 
 ### ESP32 and MQTT
 
-Connect a 3.3 V logic GPS module TX to GPIO16, optional RX to GPIO17, common ground and module-rated power. Use 9600 baud. Install Arduino ESP32 core, TinyGPSPlus and PubSubClient. Create ignored secrets.h next to the sketch with string constants SSID, WIFI_PASSWORD, BROKER, MQTT_USER, MQTT_PASSWORD, CA_CERT (PEM trust anchor) and integer BUS. Flash iot/esp32_gps/esp32_gps.ino. Configure a separate TLS broker on port 8883. Disable anonymous access. Give each device write permission only for smartbus/<numeric bus ID>/gps or /occupancy. Give its bridge account read access only for that exact topic. Disable retained telemetry. The broker is external to Compose.
+Connect a 3.3 V logic GPS module TX to GPIO16, optional RX to GPIO17, common ground and module-rated power. Use 9600 baud. Install Arduino ESP32 core, TinyGPSPlus and PubSubClient. Create ignored secrets.h next to the sketch with string constants SSID, WIFI_PASSWORD, BROKER, MQTT_USER, MQTT_PASSWORD, CA_CERT (PEM trust anchor) and integer BUS. Flash iot/esp32_gps/esp32_gps.ino. Configure a separate TLS broker on port 8883. Disable anonymous access. Give each device write permission only for smartbus/<numeric bus ID>/gps or /occupancy. Give its bridge account read access only for that exact topic. Disable retained telemetry. Use an external broker or the optional Compose profile below.
 
 Run one `python iot/bridge.py` per sensor with API, BUS, KIND (gps or occupancy), DEVICE_KEY, CA_FILE, BROKER, MQTT_USER and MQTT_PASSWORD. Use the bridge account here. Match the JSON schema in /docs. The firmware uses QoS 0. Test reconnects and delivery loss. The bridge validates topic and vehicle binding. Dedicated alert and heartbeat topics and persistent queues remain future work.
 
@@ -36,4 +36,35 @@ Default THRESHOLDS is 30,60,85,100 percent. WEIGHTS is .35,.35,.2,.1 for wait, c
 
 ### Backup
 
-Use docker compose exec -T db pg_dump -U postgres -Fc postgres redirected into a protected backup outside the repository. Back up the matching models volume and protect both with encryption and access controls. Practice pg_restore into an isolated empty PostGIS database before switching traffic. Apply approved retention and deletion policies for GPS histories. Automated retention is pending. Never commit database dumps, passenger records or raw video.
+Use docker compose exec -T db pg_dump -U postgres -Fc postgres redirected into a protected backup outside the repository. Back up the matching models volume and protect both with encryption and access controls. Practice pg_restore into an isolated empty PostGIS database before switching traffic. Apply approved retention and deletion policies for GPS histories. Preview raw GPS and read-notification expiry with python -m scripts.retention --days 30. Use an operator-approved period and add --apply only after reviewing the counts and backup. Schedule externally if required. Only completed trips older than the cutoff are eligible. Counts, predictions, issue reports, audit records and unread messages require separate policies. Never commit database dumps, passenger records or raw video.
+
+## Fleet workflows
+
+Schedules use IST in the web form. Plan trips after assignment. An assigned driver can start a scheduled trip up to 30 minutes early and before its scheduled arrival. The ordinary start action creates an unscheduled trip. Cancel pending schedules and end active trips before reassigning a bus. A previously driven route is protected from edits to preserve the historical stop sequence. Retiring a vehicle revokes its device keys.
+
+Every 20 seconds the supervisor checks for GPS and device silence over 90 seconds and departures or final arrivals overdue by five minutes. This is a timetable comparison. It does not determine the reason for a delay. Operations staff can resolve alerts and suspend non-admin accounts. End a driver's active trips before suspension. Drivers may send a private report while safely stopped. Only the assigned driver and subscribers receive service updates. Private reports and individual device outages stay in the admin channel. The inbox polls for updates while the client is open. Web users can edit preferences in their profile.
+
+The planner considers a change only at a shared stop ID with a 2–30 minute gap. The walk limit applies to the first boarding. Ranking includes both waits and uses the higher load of the two legs. Verify transfer accessibility and pedestrian conditions on site. Metrics include observed boarding totals by route, local hour and date. The stop map attributes boarding and alighting events to the nearest arrival within one minute. Inspect unmatched counts before interpreting demand. Reported errors compare stored predictions with matched outcomes and may mix sources. They do not replace held-out evaluation.
+
+## Optional Compose profiles
+
+Run commands from smartbus-ai. Start the core stack first. Use a private directory named private with mode 0700. Keep credentials, model files and signed certificates out of source control. Require TLS with verified endpoint certificates. Use the CA override in the README if the build machine needs its host trust store.
+
+| Command | Requirements |
+| --- | --- |
+| `docker compose --profile mqtt up -d broker` | Mount private/broker containing server.pem, server.key, passwords generated by mosquitto_passwd and acl. Allow the container's mosquitto user to traverse the mounted folder and read these files. Keep the private parent restricted. The port binds to loopback. Configure a secure reachable interface for hardware separately. |
+| `docker compose --profile bridge up -d bridge` | private/bridge.env supplies the MQTT variables above and HTTPS API origin. Mount private/ca.pem with the broker trust chain. Use BROKER=broker only with a certificate covering that hostname and the broker running. |
+| `docker compose --profile vision up -d camera` | private/camera.env supplies the camera variables above. The image loads private/model.onnx. Use an authorized network stream or explicitly map the local USB camera. |
+| `docker compose --profile feeds up -d gtfs` | private/gtfs.env supplies the approved GTFS-RT mapping and reachable HTTPS API. |
+| `docker compose --profile training run --rm trainer` | One training pass over the shared database and model volume. Schedule after migrations and review all candidates. |
+
+Use separate broker identities. Example ACL for a single bus with ID 12 follows.
+
+```
+user bus12
+topic write smartbus/12/gps
+user bridge12
+topic read smartbus/12/gps
+```
+
+The MQTT smoke test uses temporary credentials, a local certificate and an isolated broker container. It does not enroll a real device.

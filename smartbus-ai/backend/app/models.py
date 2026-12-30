@@ -45,6 +45,7 @@ class Entity(Base):
 
 
 class User(Entity):
+    disabled = Column(Boolean, nullable=False, server_default="0")
     __tablename__ = "users"
     name = Column(String, unique=True, nullable=False)
     password = Column(String, nullable=False)
@@ -83,6 +84,7 @@ class Bus(Entity):
 
 
 class Trip(Entity):
+    route = Column(ForeignKey("routes.id"))
     __tablename__ = "trips"
     bus = Column(ForeignKey("buses.id"), index=True)
     driver = Column(ForeignKey("users.id"))
@@ -101,6 +103,7 @@ Index(
 
 
 class Device(Entity):
+    last_seen = Column(Float)
     __tablename__ = "devices"
     bus = Column(ForeignKey("buses.id"))
     kind = Column(String)
@@ -156,6 +159,8 @@ class Prediction(Entity):
 
 
 class Alert(Entity):
+    resolved = Column(Float)
+    incident = Column(String, unique=True)
     __tablename__ = "alerts"
     bus = Column(ForeignKey("buses.id"))
     ts = Column(Float, default=now)
@@ -176,3 +181,75 @@ class Favorite(Entity):
     user = Column(ForeignKey("users.id"))
     bus = Column(ForeignKey("buses.id"))
     __table_args__ = (UniqueConstraint("user", "bus"),)
+
+
+class Preference(Entity):
+    __tablename__ = "user_preferences"
+    user = Column(ForeignKey("users.id"), unique=True, nullable=False)
+    accessible = Column(Boolean, nullable=False, default=False)
+    transfers = Column(Boolean, nullable=False, default=True)
+    alerts = Column(Boolean, nullable=False, default=True)
+    walk = Column(Integer, nullable=False, default=1500)
+    theme = Column(String, nullable=False, default="light")
+
+
+class Subscription(Entity):
+    __tablename__ = "route_favorites"
+    user = Column(ForeignKey("users.id"), nullable=False)
+    route = Column(ForeignKey("routes.id"), nullable=False)
+    __table_args__ = (UniqueConstraint("user", "route"),)
+
+
+class Notice(Entity):
+    __tablename__ = "notifications"
+    user = Column(ForeignKey("users.id"), nullable=False, index=True)
+    ts = Column(Float, default=now, nullable=False)
+    message = Column(String, nullable=False)
+    seen = Column(Boolean, default=False, nullable=False)
+
+
+class Schedule(Entity):
+    __tablename__ = "schedules"
+    bus = Column(ForeignKey("buses.id"), nullable=False)
+    departure = Column(Float, nullable=False)
+    arrival = Column(Float, nullable=False)
+    trip = Column(ForeignKey("trips.id"), unique=True)
+    cancelled = Column(Boolean, default=False, nullable=False)
+    __table_args__ = (UniqueConstraint("bus", "departure"),)
+
+
+class Audit(Entity):
+    __tablename__ = "audit_logs"
+    actor = Column(ForeignKey("users.id"), nullable=False)
+    ts = Column(Float, default=now, nullable=False)
+    action = Column(String, nullable=False)
+    resource = Column(String, nullable=False)
+    record = Column(Integer, nullable=False)
+
+
+@event.listens_for(Session, "after_flush")
+def record_mutations(s, context):
+    actor = s.info.get("actor")
+    if not actor:
+        return
+    for group, action in [
+        (s.new, "create"),
+        (s.dirty, "update"),
+        (s.deleted, "delete"),
+    ]:
+        for row in group:
+            if isinstance(
+                row, (Bus, Route, Stop, Device, User, Trip, Schedule, Model, Alert)
+            ):
+                if action == "update" and (
+                    not s.is_modified(row) or isinstance(row, Trip) and not row.end
+                ):
+                    continue
+                s.add(
+                    Audit(
+                        actor=actor,
+                        action=action,
+                        resource=row.__tablename__,
+                        record=row.id,
+                    )
+                )

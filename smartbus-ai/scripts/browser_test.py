@@ -12,7 +12,7 @@ with sync_playwright() as p:
     errors = []
     page.on("pageerror", lambda e: errors.append(e))
     page.route("https://tile.openstreetmap.org/**", lambda r: r.abort())
-    page.goto(os.getenv("BASE_URL","http://localhost:5173"))
+    page.goto(os.getenv("BASE_URL", "http://localhost:5173"))
     page.get_by_text("Connected", exact=False).first.wait_for()
     page.get_by_text("Sign in").first.click()
     page.get_by_placeholder("Username").first.fill("admin")

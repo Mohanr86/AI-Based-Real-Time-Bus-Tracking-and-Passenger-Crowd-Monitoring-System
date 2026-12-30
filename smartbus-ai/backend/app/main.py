@@ -1,3 +1,7 @@
+from contextlib import suppress
+from .models import Audit, Notice, Subscription, Preference, Schedule
+from .schemas import Journey, Issue, Preferences
+from .operations import notify, alert, watch, insights
 import asyncio, hashlib, secrets, os, jwt
 from contextlib import asynccontextmanager
 from argon2 import PasswordHasher
@@ -68,7 +72,13 @@ async def lifespan(app):
                 )
             )
             s.commit()
-    yield
+    task = asyncio.create_task(watch())
+    try:
+        yield
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
 
 
 app = FastAPI(title="SmartBus AI", lifespan=lifespan)
@@ -102,12 +112,18 @@ bearer = HTTPBearer()
 
 
 def user(auth=Depends(bearer), s=Depends(db)):
+    return authenticate(auth, s, "access")
+
+
+def authenticate(auth, s, kind):
     try:
         claims = jwt.decode(auth.credentials, secret, algorithms=["HS256"])
     except jwt.InvalidTokenError:
         raise HTTPException(401, "Invalid or expired session")
+    require(claims.get("kind") == kind, "Incorrect token type", 401)
     u = s.get(User, int(claims["sub"]))
-    require(u and u.version == claims["v"], "Signed out", 401)
+    require(u and not u.disabled and u.version == claims["v"], "Signed out", 401)
+    s.info["actor"] = u.id
     return u
 
 
@@ -116,13 +132,19 @@ def admin(u=Depends(user)):
     return u
 
 
-def tokens(u):
+def tokens(u, refresh_token=None):
+    refresh_token = refresh_token or jwt.encode(
+        dict(sub=str(u.id), v=u.version, kind="refresh", exp=int(now() + 7 * 86400)),
+        secret,
+        algorithm="HS256",
+    )
     return dict(
         id=u.id,
         name=u.name,
         role=u.role,
+        refresh_token=refresh_token,
         token=jwt.encode(
-            dict(sub=str(u.id), v=u.version, exp=int(now() + 3600)),
+            dict(sub=str(u.id), v=u.version, kind="access", exp=int(now() + 3600)),
             secret,
             algorithm="HS256",
         ),
@@ -147,15 +169,19 @@ def register(request: Request, a: Account, s=Depends(db)):
 def login(request: Request, a: Account, s=Depends(db)):
     u = s.query(User).filter_by(name=a.name).first()
     try:
-        require(u and ph.verify(u.password, a.password), "Invalid credentials", 401)
+        require(
+            u and not u.disabled and ph.verify(u.password, a.password),
+            "Invalid credentials",
+            401,
+        )
     except VerificationError:
         raise HTTPException(401, "Invalid credentials")
     return tokens(u)
 
 
 @api.post("/auth/refresh")
-def refresh(u=Depends(user)):
-    return tokens(u)
+def refresh(auth=Depends(bearer), s=Depends(db)):
+    return tokens(authenticate(auth, s, "refresh"), auth.credentials)
 
 
 @api.get("/auth/me")
@@ -182,7 +208,39 @@ def drivers(s=Depends(db), _=Depends(admin)):
 
 @api.post("/routes")
 def create_route(a: Line, s=Depends(db), _=Depends(admin)):
-    r = Route(name=a.name)
+    return store_route(s, Route(), a)
+
+
+@api.put("/routes/{key}")
+def change_route(key: int, a: Line, s=Depends(db), _=Depends(admin)):
+    r = get(s, Route, key)
+    require(
+        not s.query(Trip).filter_by(route=key).first(),
+        "Create a new route to preserve trip history",
+        409,
+    )
+    require(
+        not s.query(Schedule)
+        .join(Bus, Bus.id == Schedule.bus)
+        .filter(
+            Bus.route == key, Schedule.cancelled.is_(False), Schedule.arrival > now()
+        )
+        .first(),
+        "Cancel pending services first",
+        409,
+    )
+    s.query(Link).filter_by(route=key).delete()
+    s.flush()
+    return store_route(s, r, a)
+
+
+def store_route(s, r, a):
+    require(
+        len({(p.lat, p.lon) for p in a.stops}) == len(a.stops),
+        "Each stop needs distinct coordinates",
+        422,
+    )
+    r.name = a.name
     s.add(r)
     s.flush()
     for i, p in enumerate(a.stops):
@@ -211,7 +269,7 @@ def nearby(point: Point = Depends(), s=Depends(db)):
     return sorted(
         [
             dict(id=p.id, name=p.name, meters=round(distance(point, p)))
-            for p in s.query(Stop)
+            for p in s.query(Stop).join(Link, Link.stop == Stop.id).distinct()
             if distance(point, p) < 1500
         ],
         key=lambda p: p["meters"],
@@ -219,13 +277,22 @@ def nearby(point: Point = Depends(), s=Depends(db)):
 
 
 def save_bus(a, b, s):
-    require(get(s, User, a.driver).role == "driver", "Invalid driver", 422)
+    require(
+        not get(s, User, a.driver).disabled and get(s, User, a.driver).role == "driver",
+        "Invalid driver",
+        422,
+    )
     get(s, Route, a.route)
     for k, v in a.model_dump().items():
         setattr(b, k, v)
     s.add(b)
     s.commit()
     return b
+
+
+@api.get("/admin/fleet")
+def managed(s=Depends(db), _=Depends(admin)):
+    return s.query(Bus).filter_by(retired=False).all()
 
 
 @api.post("/buses")
@@ -235,14 +302,34 @@ def create_bus(a: Vehicle, s=Depends(db), _=Depends(admin)):
 
 @api.put("/buses/{key}")
 def update(key: int, a: Vehicle, s=Depends(db), _=Depends(admin)):
+    s.query(Bus).filter_by(id=key).with_for_update().first()
     require(not active(s, key), "End trip first", 409)
+    require(
+        not s.query(Schedule)
+        .filter_by(bus=key, cancelled=False, trip=None)
+        .filter(Schedule.arrival > now())
+        .first(),
+        "Cancel pending trips first",
+        409,
+    )
     return save_bus(a, get(s, Bus, key), s)
 
 
 @api.delete("/buses/{key}")
 def retire(key: int, s=Depends(db), _=Depends(admin)):
+    s.query(Bus).filter_by(id=key).with_for_update().first()
     require(not active(s, key), "End trip first", 409)
+    require(
+        not s.query(Schedule)
+        .filter_by(bus=key, cancelled=False, trip=None)
+        .filter(Schedule.arrival > now())
+        .first(),
+        "Cancel pending trips first",
+        409,
+    )
     get(s, Bus, key).retired = True
+    for device in s.query(Device).filter_by(bus=key):
+        s.delete(device)
     s.commit()
     return {"retired": key}
 
@@ -295,9 +382,15 @@ def forecast(key: int, s=Depends(db)):
 
 @api.get("/recommendations")
 def recommend(
-    destination: str, point: Point = Depends(), accessible: bool = False, s=Depends(db)
+    destination: str,
+    point: Point = Depends(),
+    accessible: bool = False,
+    transfers: bool = True,
+    walk: int = 1500,
+    s=Depends(db),
 ):
-    return rank(fleet(s), destination, point, accessible)
+    require(50 <= walk <= 1500, "Walking distance outside 50–1500 m", 422)
+    return rank(fleet(s), destination, point, accessible, transfers, walk)
 
 
 @api.get("/favorites")
@@ -329,11 +422,33 @@ def trips(s=Depends(db), u=Depends(user)):
 
 
 @api.post("/trips/start")
-def start(a: Selection, s=Depends(db), u=Depends(user)):
-    b = get(s, Bus, a.bus)
+def start(a: Selection, schedule_id: int | None = None, s=Depends(db), u=Depends(user)):
+    b = s.query(Bus).filter_by(id=a.bus).with_for_update().first()
+    require(b, "Unknown bus", 404)
     require(b.driver == u.id and not b.retired)
-    t = Trip(bus=b.id, driver=u.id)
+    s.query(User).filter_by(id=u.id).with_for_update().one()
+    require(
+        not s.query(Trip).filter_by(driver=u.id, end=None).first(),
+        "End your other trip first",
+        409,
+    )
+    t = Trip(bus=b.id, driver=u.id, route=b.route)
     s.add(t)
+    s.flush()
+    if schedule_id is not None:
+        plan = (
+            s.query(Schedule)
+            .filter_by(id=schedule_id, bus=b.id, cancelled=False, trip=None)
+            .with_for_update()
+            .first()
+        )
+        require(
+            plan and plan.departure - 1800 <= now() < plan.arrival,
+            "Schedule unavailable or outside start window",
+            409,
+        )
+        plan.trip = t.id
+    notify(s, b, "Service started")
     s.commit()
     return t
 
@@ -348,6 +463,7 @@ def end(key: int, u=Depends(user), s=Depends(db)):
     own(t, u)
     require(not t.end, "Already closed", 409)
     t.end = now()
+    notify(s, get(s, Bus, t.bus), "Service ended")
     s.commit()
     return t
 
@@ -367,6 +483,7 @@ def digest(token):
 
 @api.post("/admin/devices")
 def provision(a: Provision, s=Depends(db), _=Depends(admin)):
+    require(not get(s, Bus, a.bus).retired, "Bus retired", 409)
     key = secrets.token_urlsafe(32)
     d = Device(bus=a.bus, kind=a.kind, digest=digest(key))
     s.add(d)
@@ -376,7 +493,10 @@ def provision(a: Provision, s=Depends(db), _=Depends(admin)):
 
 @api.get("/admin/devices")
 def devices(s=Depends(db), _=Depends(admin)):
-    return [dict(id=d.id, bus=d.bus, kind=d.kind) for d in s.query(Device)]
+    return [
+        dict(id=d.id, bus=d.bus, kind=d.kind, last_seen=d.last_seen)
+        for d in s.query(Device)
+    ]
 
 
 @api.delete("/admin/devices/{key}")
@@ -408,6 +528,8 @@ def ingest(s, a, auth, cls):
         "Stale or future timestamp",
         422,
     )
+    if d:
+        d.last_seen = now()
     prev = latest(s, cls, t.id)
     require(not prev or prev.ts < a.ts, "Duplicate or older event", 409)
     values = dict(trip=t.id, uid=str(a.uid), source=source, ts=a.ts)
@@ -424,7 +546,7 @@ def ingest(s, a, auth, cls):
         offset, pos = match(a, stops)
         if offset > 300:
             if not prev or prev.offset <= 300:
-                s.add(Alert(bus=b.id, reason="Route deviation"))
+                alert(s, b, "Route deviation")
         else:
             t.progress = max(t.progress, pos)
             for stop in stops:
@@ -488,7 +610,7 @@ def ingest(s, a, auth, cls):
             )
         )
         if total > b.capacity and (not prev or prev.total <= b.capacity):
-            s.add(Alert(bus=b.id, reason="Over capacity"))
+            alert(s, b, "Over capacity")
     s.commit()
     return {"accepted": True}
 
@@ -530,7 +652,20 @@ def analytics(days: int = 7, s=Depends(db), _=Depends(admin)):
 
 @api.get("/models/status")
 def models(s=Depends(db)):
-    return s.query(Model).all()
+    from ai_engine.learning import ROOT
+
+    return [
+        dict(
+            id=m.id,
+            kind=m.kind,
+            ts=m.ts,
+            version=m.version,
+            metrics=m.metrics,
+            active=m.active,
+            available=(ROOT / (m.version + ".joblib")).is_file(),
+        )
+        for m in s.query(Model)
+    ]
 
 
 @api.post("/admin/models/train")
@@ -542,19 +677,185 @@ def train(kind: str, s=Depends(db), _=Depends(admin)):
 @api.post("/admin/models/{key}/activate")
 def activate(key: int, s=Depends(db), _=Depends(admin)):
     m = get(s, Model, key)
-    load(m.version)
+    try:
+        load(m.version)
+    except Exception:
+        raise HTTPException(
+            409, "Model artifact unavailable. Restore a trusted copy or retrain."
+        )
     s.query(Model).filter_by(kind=m.kind).update({"active": False})
     m.active = True
     s.commit()
     return m
 
 
+@api.get("/preferences")
+def preferences(s=Depends(db), u=Depends(user)):
+    p = s.query(Preference).filter_by(user=u.id).first()
+    return Preferences.model_validate(p, from_attributes=True) if p else Preferences()
+
+
+@api.put("/preferences")
+def edit_preferences(a: Preferences, s=Depends(db), u=Depends(user)):
+    p = s.query(Preference).filter_by(user=u.id).first() or Preference(user=u.id)
+    for k, v in a.model_dump().items():
+        setattr(p, k, v)
+    s.add(p)
+    s.commit()
+    return a
+
+
+@api.get("/favorites/routes")
+def saved_routes(s=Depends(db), u=Depends(user)):
+    return [x.route for x in s.query(Subscription).filter_by(user=u.id)]
+
+
+@api.post("/favorites/routes/{key}")
+def toggle_route(key: int, s=Depends(db), u=Depends(user)):
+    get(s, Route, key)
+    row = s.query(Subscription).filter_by(user=u.id, route=key).first()
+    if row:
+        s.delete(row)
+    else:
+        s.add(Subscription(user=u.id, route=key))
+    s.commit()
+    return saved_routes(s, u)
+
+
+@api.get("/notifications")
+def notices(s=Depends(db), u=Depends(user)):
+    return (
+        s.query(Notice).filter_by(user=u.id).order_by(Notice.id.desc()).limit(50).all()
+    )
+
+
+@api.post("/notifications/{key}/read")
+def mark(key: int, s=Depends(db), u=Depends(user)):
+    row = get(s, Notice, key)
+    require(row.user == u.id)
+    row.seen = True
+    s.commit()
+    return row
+
+
+@api.get("/admin/audit")
+def audit(s=Depends(db), _=Depends(admin)):
+    return s.query(Audit).order_by(Audit.id.desc()).limit(100).all()
+
+
+@api.get("/admin/insights")
+def reports(days: int = 7, s=Depends(db), _=Depends(admin)):
+    require(1 <= days <= 90, "Choose 1–90 days", 422)
+    return insights(s, days)
+
+
+@api.get("/admin/users")
+def accounts(s=Depends(db), _=Depends(admin)):
+    return [
+        dict(id=x.id, name=x.name, role=x.role, disabled=x.disabled)
+        for x in s.query(User)
+    ]
+
+
+@api.put("/admin/users/{key}")
+def access(key: int, disabled: bool, s=Depends(db), _=Depends(admin)):
+    x = get(s, User, key)
+    require(x.role != "admin")
+    require(
+        not disabled or not s.query(Trip).filter_by(driver=key, end=None).first(),
+        "End active trips first",
+        409,
+    )
+    x.disabled = disabled
+    x.version += 1
+    s.commit()
+    return dict(disabled=x.disabled)
+
+
+@api.post("/trips/{key}/issue")
+def issue(key: int, a: Issue, s=Depends(db), u=Depends(user)):
+    t = get(s, Trip, key)
+    require(t.driver == u.id and not t.end)
+    alert(s, get(s, Bus, t.bus), "Driver report: " + a.message, public=False)
+    s.commit()
+    return {"received": True}
+
+
+@api.post("/admin/alerts/{key}/resolve")
+def resolve(key: int, s=Depends(db), _=Depends(admin)):
+    row = get(s, Alert, key)
+    row.resolved = row.resolved or now()
+    s.commit()
+    return row
+
+
+@api.get("/schedules")
+def schedules(s=Depends(db), u=Depends(user)):
+    require(u.role in ("driver", "admin"))
+    q = (
+        s.query(Schedule)
+        .join(Bus, Bus.id == Schedule.bus)
+        .filter(Schedule.cancelled.is_(False))
+    )
+    if u.role == "driver":
+        q = q.filter(Bus.driver == u.id)
+    return q.order_by(Schedule.departure.desc()).limit(200).all()
+
+
+@api.post("/admin/schedules")
+def schedule(a: Journey, s=Depends(db), _=Depends(admin)):
+    b = s.query(Bus).filter_by(id=a.bus, retired=False).with_for_update().first()
+    require(b, "Unknown bus", 404)
+    require(
+        now() < a.departure < a.arrival <= a.departure + 86400
+        and a.departure < now() + 366 * 86400,
+        "Invalid service times",
+        422,
+    )
+    s.query(User).filter_by(id=b.driver).with_for_update().one()
+    conflicts = (
+        s.query(Schedule)
+        .join(Bus, Bus.id == Schedule.bus)
+        .filter(
+            Bus.driver == b.driver,
+            Schedule.cancelled.is_(False),
+            Schedule.departure < a.arrival,
+            Schedule.arrival > a.departure,
+        )
+    )
+    require(not conflicts.first(), "Driver already scheduled", 409)
+    row = s.query(Schedule).filter_by(
+        bus=b.id, departure=a.departure, cancelled=True
+    ).first() or Schedule(**a.model_dump())
+    row.cancelled = False
+    row.arrival = a.arrival
+    s.add(row)
+    s.commit()
+    return row
+
+
+@api.delete("/admin/schedules/{key}")
+def cancel(key: int, s=Depends(db), _=Depends(admin)):
+    row = get(s, Schedule, key)
+    require(row.trip is None, "Trip already started", 409)
+    row.cancelled = True
+    s.commit()
+    return {"cancelled": key}
+
+
 app.include_router(api)
 
 
-def stream_data(channel, key):
+def stream_data(channel, key, token):
     with Session() as s:
         if channel == "admin":
+            from fastapi.security import HTTPAuthorizationCredentials
+
+            admin(
+                user(
+                    HTTPAuthorizationCredentials(scheme="Bearer", credentials=token), s
+                )
+            )
             return [dict(bus=a.bus, reason=a.reason, ts=a.ts) for a in alerts(s, None)]
         return [
             b
@@ -567,21 +868,13 @@ def stream_data(channel, key):
 async def stream(ws: WebSocket, channel: str, key: str):
     await ws.accept()
     try:
-        if channel == "admin":
-            token = await asyncio.wait_for(ws.receive_text(), 5)
-            with Session() as s:
-                from fastapi.security import HTTPAuthorizationCredentials
-
-                admin(
-                    user(
-                        HTTPAuthorizationCredentials(
-                            scheme="Bearer", credentials=token
-                        ),
-                        s,
-                    )
-                )
+        token = (
+            await asyncio.wait_for(ws.receive_text(), 5) if channel == "admin" else None
+        )
         while True:
-            await ws.send_json(await asyncio.to_thread(stream_data, channel, key))
+            await ws.send_json(
+                await asyncio.to_thread(stream_data, channel, key, token)
+            )
             await asyncio.sleep(3)
     except (HTTPException, TimeoutError):
         await ws.close(1008)

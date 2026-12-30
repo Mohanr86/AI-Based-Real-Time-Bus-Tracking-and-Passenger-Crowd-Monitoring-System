@@ -1,3 +1,4 @@
+import { enqueue, deliver } from "../delivery.mjs";
 import React, { useEffect, useState } from "react";
 import {
   ScrollView,
@@ -19,7 +20,7 @@ import { randomUUID } from "expo-crypto";
 const base = process.env.EXPO_PUBLIC_API_URL;
 const task = "smartbus-driver";
 const warn = (e) => Alert.alert("SmartBus", e.message);
-async function api(path, body) {
+async function api(path, body, retried = false) {
   if (!base?.startsWith("https://"))
     throw Error("Configure EXPO_PUBLIC_API_URL with your HTTPS server origin");
   const token = await Storage.getItemAsync("token");
@@ -31,12 +32,28 @@ async function api(path, body) {
     },
     body: body && JSON.stringify(body),
   });
+  if (r.status === 401 && !retried && !path.startsWith("auth/login")) {
+    const refresh = await Storage.getItemAsync("refresh");
+    if (refresh) {
+      const response = await fetch(base + "/api/v1/auth/refresh", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + refresh },
+      });
+      if (response.ok && (await Storage.getItemAsync("refresh")) === refresh) {
+        await Storage.setItemAsync("token", (await response.json()).token);
+        return api(path, body, true);
+      }
+    }
+  }
   if (!r.ok)
-    throw Error(
-      "Request failed: " +
-        r.status +
-        " " +
-        JSON.stringify((await r.json()).detail),
+    throw Object.assign(
+      Error(
+        "Request failed: " +
+          r.status +
+          " " +
+          JSON.stringify((await r.json()).detail),
+      ),
+      { status: r.status },
     );
   return r.json();
 }
@@ -44,13 +61,19 @@ async function stop() {
   if (await Location.hasStartedLocationUpdatesAsync(task))
     await Location.stopLocationUpdatesAsync(task);
   await Storage.deleteItemAsync("active");
+  await Storage.deleteItemAsync("pending");
 }
-Task.defineTask(task, async ({ data, error }) => {
+let sending = Promise.resolve();
+Task.defineTask(task, (event) => {
+  sending = sending.catch(() => {}).then(() => sendFix(event));
+  return sending;
+});
+async function sendFix({ data, error }) {
   const bus = await Storage.getItemAsync("active");
   if (error || !bus || !data?.locations?.length) return;
   const { coords: c, timestamp } = data.locations.at(-1);
   try {
-    await api("telemetry/gps", {
+    const fix = {
       bus: Number(bus),
       uid: randomUUID(),
       ts: timestamp / 1000,
@@ -59,12 +82,29 @@ Task.defineTask(task, async ({ data, error }) => {
       accuracy: c.accuracy,
       heading: c.heading >= 0 ? c.heading : null,
       speed: c.speed != null && c.speed >= 0 ? c.speed * 3.6 : null,
-    });
+    };
+    const save = (q) => Storage.setItemAsync("pending", JSON.stringify(q));
+    const queue = enqueue(
+      JSON.parse((await Storage.getItemAsync("pending")) || "[]"),
+      fix,
+      Date.now() / 1000,
+    );
+    await save(queue);
+    await deliver(
+      queue,
+      async (packet) => {
+        if ((await Storage.getItemAsync("active")) !== bus)
+          throw Error("Tracking stopped");
+        return api("telemetry/gps", packet);
+      },
+      save,
+    );
+    await Storage.deleteItemAsync("failure");
   } catch (e) {
     await Storage.setItemAsync("failure", e.message);
-    if (/401|403|409/.test(e.message)) await stop();
+    if ([401, 403, 409].includes(e.status)) await stop();
   }
-});
+}
 async function permission() {
   if (!(await Location.requestForegroundPermissionsAsync()).granted)
     throw Error("Location permission required");
@@ -121,7 +161,47 @@ export default function Home() {
     [camera, ask] = useCameraPermissions(),
     [status, T] = useState(""),
     [initial, I] = useState("");
+  const [inbox, Inbox] = useState([]),
+    [plans, Plans] = useState([]),
+    [issue, Issue] = useState(""),
+    [saved, Saved] = useState([]);
   const driver = user?.role === "driver";
+  useEffect(() => {
+    api("auth/me")
+      .then(U)
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (!user) {
+      Inbox([]);
+      Saved([]);
+      Plans([]);
+      return;
+    }
+    let alive = true;
+    async function sync() {
+      try {
+        const notes = await api("notifications");
+        const rows = await api(driver ? "schedules" : "favorites/routes");
+        if (alive) {
+          Inbox(notes);
+          if (driver) Plans(rows);
+          else Saved(rows);
+        }
+      } catch (e) {
+        if (alive && e.status === 401) {
+          await stop();
+          U(null);
+        }
+      }
+    }
+    sync();
+    const id = setInterval(sync, 20000);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, [user]);
   useEffect(() => {
     let alive = true;
     async function refresh() {
@@ -148,12 +228,16 @@ export default function Home() {
   async function login() {
     const u = await api("auth/login", { name, password });
     await Storage.setItemAsync("token", u.token);
+    await Storage.setItemAsync("refresh", u.refresh_token);
     U(u);
     P("");
   }
   async function plan() {
     await permission();
     const { coords: c } = await Location.getCurrentPositionAsync();
+    const prefs = user
+      ? await api("preferences")
+      : { accessible: false, transfers: true, walk: 1500 };
     O(
       await api(
         "recommendations?lat=" +
@@ -161,7 +245,13 @@ export default function Home() {
           "&lon=" +
           c.longitude +
           "&destination=" +
-          encodeURIComponent(destination),
+          encodeURIComponent(destination) +
+          "&walk=" +
+          prefs.walk +
+          "&transfers=" +
+          prefs.transfers +
+          "&accessible=" +
+          prefs.accessible,
       ),
     );
   }
@@ -173,6 +263,21 @@ export default function Home() {
             SmartBus AI · {driver ? "Driver" : "Chennai"}
           </Text>
           <Text>{status}</Text>
+          {user &&
+            inbox
+              .filter((n) => !n.seen)
+              .map((n) => (
+                <View style={styles.card} key={n.id}>
+                  <Text>{n.message}</Text>
+                  <Action
+                    title="Mark read"
+                    onPress={async () => {
+                      await api("notifications/" + n.id + "/read", {});
+                      Inbox(inbox.filter((x) => x.id !== n.id));
+                    }}
+                  />
+                </View>
+              ))}
           {!driver && (
             <>
               <MapView
@@ -221,11 +326,19 @@ export default function Home() {
                   }}
                 />
               )}
-              {options?.length === 0 && <Text>No reachable direct buses</Text>}
+              {options?.length === 0 && <Text>No reachable buses</Text>}
               {options?.map((r) => (
-                <Text key={r.bus.id}>
+                <Text key={r.bus.id + "-" + r.transfer?.bus}>
                   {r.bus.number} · {r.boarding.name} · {r.walk} m walk ·{" "}
                   {Math.ceil(r.wait / 60)} min wait · {r.bus.crowd}
+                  {r.transfer &&
+                    " · Change at " +
+                      r.transfer.stop +
+                      " to " +
+                      r.transfer.number +
+                      " in " +
+                      Math.ceil(r.transfer.wait / 60) +
+                      " min"}
                 </Text>
               ))}
             </>
@@ -250,6 +363,37 @@ export default function Home() {
                     · {p.forecast?.level || "Forecast unavailable"}
                   </Text>
                 ))}
+              {user && !driver && (
+                <Action
+                  title={
+                    saved.includes(b.route) ? "Unsave route" : "Save route"
+                  }
+                  onPress={async () =>
+                    Saved(await api("favorites/routes/" + b.route, {}))
+                  }
+                />
+              )}
+              {driver &&
+                !b.trip &&
+                plans
+                  .filter(
+                    (p) =>
+                      !p.trip &&
+                      p.bus === b.id &&
+                      p.arrival > Date.now() / 1000,
+                  )
+                  .map((p) => (
+                    <Action
+                      key={p.id}
+                      title={
+                        "Start scheduled service " +
+                        new Date(p.departure * 1000).toLocaleString()
+                      }
+                      onPress={() =>
+                        api("trips/start?schedule_id=" + p.id, { bus: b.id })
+                      }
+                    />
+                  ))}
               {driver ? (
                 b.trip ? (
                   <>
@@ -261,6 +405,26 @@ export default function Home() {
                       }}
                     />
                     <Action title="Pause GPS" onPress={stop} />
+                    <Text>
+                      {b.occupancy ?? "—"} / {b.capacity} aboard
+                    </Text>
+                    <TextInput
+                      style={styles.field}
+                      value={issue}
+                      onChangeText={Issue}
+                      maxLength={300}
+                      placeholder="Report only while safely stopped"
+                    />
+                    <Action
+                      title="Send issue to operations"
+                      onPress={async () => {
+                        await api("trips/" + b.trip + "/issue", {
+                          message: issue,
+                        });
+                        Issue("");
+                        Alert.alert("Issue sent");
+                      }}
+                    />
                     <TextInput
                       style={styles.field}
                       value={initial}
@@ -346,6 +510,7 @@ export default function Home() {
                 try {
                   await api("auth/logout", {});
                 } finally {
+                  await Storage.deleteItemAsync("refresh");
                   await Storage.deleteItemAsync("token");
                   U(null);
                 }

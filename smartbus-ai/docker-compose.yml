@@ -33,6 +33,51 @@ services:
       dockerfile: frontend/Dockerfile
     ports: ["127.0.0.1:8080:80"]
     depends_on: [api]
+  broker:
+    profiles: ["mqtt"]
+    image: eclipse-mosquitto:2
+    ports: ["127.0.0.1:8883:8883"]
+    volumes:
+      - ./infrastructure/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./private/broker:/run/broker:ro
+  bridge:
+    profiles: ["bridge"]
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    env_file: ./private/bridge.env
+    environment:
+      CA_FILE: /run/trust/ca.pem
+    volumes: ["./private/ca.pem:/run/trust/ca.pem:ro"]
+    command: ["python","iot/bridge.py"]
+  camera:
+    profiles: ["vision"]
+    build:
+      context: .
+      dockerfile: infrastructure/edge.Dockerfile
+    env_file: ./private/camera.env
+    environment:
+      ONNX: /weights/model.onnx
+    volumes: ["./private/model.onnx:/weights/model.onnx:ro"]
+  gtfs:
+    profiles: ["feeds"]
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    env_file: ./private/gtfs.env
+    command: ["python","scripts/transport.py"]
+  trainer:
+    profiles: ["training"]
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      DATABASE_URL: postgresql+psycopg://postgres:${POSTGRES_PASSWORD}@db/postgres
+    volumes: ["models:/app/artifacts"]
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["python","-m","scripts.train"]
 volumes:
   records:
   models:

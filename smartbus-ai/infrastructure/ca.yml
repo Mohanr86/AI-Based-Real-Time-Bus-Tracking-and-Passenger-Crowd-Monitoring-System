@@ -5,6 +5,18 @@ services:
   web:
     build:
       secrets: [ca]
+  camera:
+    build:
+      secrets: [ca]
+  bridge:
+    build:
+      secrets: [ca]
+  gtfs:
+    build:
+      secrets: [ca]
+  trainer:
+    build:
+      secrets: [ca]
 secrets:
   ca:
     file: /etc/ssl/certs/ca-certificates.crt

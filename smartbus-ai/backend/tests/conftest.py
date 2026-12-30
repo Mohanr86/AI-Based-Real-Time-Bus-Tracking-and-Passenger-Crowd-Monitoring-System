@@ -7,3 +7,14 @@ os.environ.update(
     DATABASE_URL="sqlite:///" + tmp.name + "/test.db",
     CACHE_URL="memory://",
 )
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def isolate():
+    from backend.app.models import Base, engine
+
+    assert engine.url.database == tmp.name + "/test.db"
+    Base.metadata.drop_all(engine)
+    Base.metadata.create_all(engine)

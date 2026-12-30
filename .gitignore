@@ -15,3 +15,7 @@ dist/
 .ruff_cache/
 secrets.h
 artifacts/
+private/
+*.pem
+*.key
+*.env
