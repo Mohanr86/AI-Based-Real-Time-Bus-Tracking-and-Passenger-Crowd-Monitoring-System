@@ -1,12 +1,4 @@
-import os, tempfile, time, uuid, secrets
-
-tmp = tempfile.TemporaryDirectory()
-os.environ.update(
-    JWT_SECRET=secrets.token_hex(32),
-    ADMIN_PASSWORD=secrets.token_hex(12),
-    DATABASE_URL="sqlite:///" + tmp.name + "/test.db",
-    CACHE_URL="memory://",
-)
+import os, time, uuid
 from backend.app.main import app
 from backend.app.services import crowd
 from fastapi.testclient import TestClient
@@ -59,6 +51,7 @@ def test_trip():
             "buses", dict(number="1", route=route["id"], driver=d["id"], capacity=10)
         )
         key = post("admin/devices", dict(bus=b["id"], kind="camera"))["key"]
+        post("buses", dict(number="2", route=route["id"], driver=d["id"], capacity=10))
         assert post("admin/models/train?kind=eta")["rows"] == 0
         driver = login("test")
         auth(driver)
@@ -77,6 +70,7 @@ def test_trip():
         assert client.get(url + "buses/1/occupancy").json()["occupancy"] is None
         post(count, packet(initial=8))
         auth(key)
+        post(count, {**packet(boarded=1), "bus": 2}, 401)
         post(gps, packet(lat=13, lon=80), 401)
         p = packet(boarded=4, alighted=1)
         post(count, p)

@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 import math, os
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -182,7 +183,7 @@ def rank(fleet, destination, point, accessible):
                 continue
             options = []
             for start in b["stops"][:i]:
-                walk = distance(point, type("Stop", (), start))
+                walk = distance(point, SimpleNamespace(**start))
                 wait = start["eta"]
                 if (
                     walk > 1500

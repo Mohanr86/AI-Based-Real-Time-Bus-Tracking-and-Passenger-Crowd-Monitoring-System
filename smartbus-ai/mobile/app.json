@@ -1,0 +1,21 @@
+{
+  "expo": {
+    "name": "SmartBus AI",
+    "slug": "smartbus-ai",
+    "scheme": "smartbus",
+    "android": { "package": "org.smartbus.chennai" },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
+        }
+      ],
+      "expo-camera",
+      "expo-notifications"
+    ]
+  }
+}
