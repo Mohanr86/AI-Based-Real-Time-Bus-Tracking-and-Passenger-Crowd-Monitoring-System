@@ -17,10 +17,17 @@ import * as Storage from "expo-secure-store";
 import * as Notifications from "expo-notifications";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { randomUUID } from "expo-crypto";
-const base = process.env.EXPO_PUBLIC_API_URL;
+import Constants from "expo-constants";
+import { serverOrigin } from "../origin.mjs";
+
+async function configuredServer() {
+  const value = process.env.EXPO_PUBLIC_API_URL || await Storage.getItemAsync("server");
+  return value ? serverOrigin(value) : null;
+}
 const task = "smartbus-driver";
 const warn = (e) => Alert.alert("SmartBus", e.message);
 async function api(path, body, retried = false) {
+  const base = await configuredServer();
   if (!base?.startsWith("https://"))
     throw Error("Configure EXPO_PUBLIC_API_URL with your HTTPS server origin");
   const token = await Storage.getItemAsync("token");
@@ -151,6 +158,11 @@ function Action({ title, onPress }) {
   );
 }
 export default function Home() {
+  const [server, setServer] = useState(null);
+  const [address, setAddress] = useState("");
+  useEffect(() => {
+    configuredServer().then(setServer).catch(warn);
+  }, []);
   const [user, U] = useState(null),
     [name, N] = useState(""),
     [password, P] = useState(""),
@@ -167,10 +179,11 @@ export default function Home() {
     [saved, Saved] = useState([]);
   const driver = user?.role === "driver";
   useEffect(() => {
+    if (!server) return;
     api("auth/me")
       .then(U)
       .catch(() => {});
-  }, []);
+  }, [server]);
   useEffect(() => {
     if (!user) {
       Inbox([]);
@@ -203,6 +216,7 @@ export default function Home() {
     };
   }, [user]);
   useEffect(() => {
+    if (!server) return;
     let alive = true;
     async function refresh() {
       try {
@@ -224,7 +238,25 @@ export default function Home() {
       alive = false;
       clearInterval(timer);
     };
-  }, [driver]);
+  }, [driver, server]);
+  if (!server) return (
+    <SafeAreaProvider>
+      <SafeAreaView style={styles.card}>
+        <Text>Connect to SmartBus AI</Text>
+        <Text>Use only the HTTPS address from your transit operator. Clear app data to change servers.</Text>
+        <TextInput style={styles.field} autoCapitalize="none" autoCorrect={false}
+          keyboardType="url" placeholder="https://bus.example.org" value={address} onChangeText={setAddress} />
+        <Action title="Connect" onPress={async () => {
+          const origin = serverOrigin(address);
+          const response = await fetch(origin + "/api/v1/buses/live");
+          if (!response.ok || !Array.isArray(await response.json()))
+            throw Error("Cannot verify the SmartBus service.");
+          await Storage.setItemAsync("server", origin);
+          setServer(origin);
+        }} />
+      </SafeAreaView>
+    </SafeAreaProvider>
+  );
   async function login() {
     const u = await api("auth/login", { name, password });
     await Storage.setItemAsync("token", u.token);
@@ -280,7 +312,7 @@ export default function Home() {
               ))}
           {!driver && (
             <>
-              <MapView
+              {Constants.expoConfig?.extra?.mapsConfigured && <MapView
                 style={{ height: 260 }}
                 initialRegion={{
                   latitude: 13.08,
@@ -302,7 +334,7 @@ export default function Home() {
                       }}
                     />
                   ))}
-              </MapView>
+              </MapView>}
               <TextInput
                 style={styles.field}
                 placeholder="Destination stop"

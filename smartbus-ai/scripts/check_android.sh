@@ -11,7 +11,7 @@ temp=$(mktemp -d)
 trap 'rm -rf -- "$temp"' EXIT
 node_modules/.bin/fingerprint fingerprint:generate --platform android > "$temp/fingerprint.json"
 node -e 'if (!require(process.argv[1]).hash) throw Error("No Expo fingerprint")' "$temp/fingerprint.json"
-cp -R app delivery.mjs app.json app.config.js package*.json "$temp/"
+cp -R app origin.mjs delivery.mjs app.json app.config.js package*.json "$temp/"
 ln -s "$PWD/node_modules" "$temp/node_modules"
 (
   cd "$temp"
