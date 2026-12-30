@@ -84,3 +84,9 @@ The MQTT smoke test uses temporary credentials, a local certificate and an isola
 ## Prediction monitoring
 
 Training now records median absolute ETA error and capacity classification counts. Precision and recall are null when undefined. Operations compares observed mean absolute error against each version's held-out test result for ETA and stop-occupancy estimates. It displays Review after at least 30 outcomes if error exceeds 1.5 times the reference. This heuristic should prompt investigation of source quality, distribution shifts and model performance. It never activates a model automatically. Older prediction rows without structured source metadata contribute to the overall summary only. The next three stops can trigger a labeled forecast warning once per trip and stop if an approved model predicts more passengers than rated capacity.
+
+## SmartBus Lite
+
+[Download the test APK](../releases/SmartBus-Lite.apk). This separate package bundles the web dashboard and passenger and driver screens. Use Android 7 or newer with an up-to-date Android System WebView. Enter the trusted HTTPS origin of your own SmartBus deployment each time you open the app. The server must support /api/v1 and /ws on the same host. The app remembers the last address. Keep the app visible for GPS and use the full native app for background location. Lite has no native QR scanner or native reminders. Android WebView file downloads are unsupported.
+
+To rebuild, install frontend dependencies with npm ci in frontend. Use JDK 17, Android platform 37.0, build tools 37.0.0, zip and unzip. Set ANDROID_HOME and run `android-lite/build.sh` from smartbus-ai. This creates a local development key outside the repository. With Compose running and ADMIN_PASSWORD exported, run `BASE_URL=http://127.0.0.1:8080 LITE_APK=releases/SmartBus-Lite.apk python scripts/browser_test.py` to exercise the packaged HTML, JS and CSS in mobile-width Chromium. This does not exercise Android itself.
