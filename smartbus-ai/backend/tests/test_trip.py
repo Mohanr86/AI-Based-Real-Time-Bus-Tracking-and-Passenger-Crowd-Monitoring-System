@@ -51,6 +51,7 @@ def test_trip():
             "buses", dict(number="1", route=route["id"], driver=d["id"], capacity=10)
         )
         key = post("admin/devices", dict(bus=b["id"], kind="camera"))["key"]
+        gps_key = post("admin/devices", dict(bus=b["id"], kind="gps"))["key"]
         post("buses", dict(number="2", route=route["id"], driver=d["id"], capacity=10))
         assert post("admin/models/train?kind=eta")["rows"] == 0
         driver = login("test")
@@ -82,6 +83,11 @@ def test_trip():
         q = url + "recommendations?lat=13&lon=80.01&destination="
         assert client.get(q + "C").json()[0]["boarding"]["name"] == "B"
         assert client.get(q + "A").json() == []
+        auth(gps_key)
+        post(gps, packet(lat=13, lon=80, arrival_times={2: int(time.time() + 180)}))
+        assert (
+            client.get(url + "buses/1/eta").json()[1]["source"] == "Provider estimate"
+        )
         auth(admin)
         assert client.get(url + "admin/alerts").json()[0]["reason"] == "Over capacity"
         auth(driver)

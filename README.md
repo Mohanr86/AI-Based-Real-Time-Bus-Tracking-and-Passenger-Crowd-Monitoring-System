@@ -1,0 +1,69 @@
+# SmartBus AI
+
+Chennai bus tracking and passenger crowd monitoring. This is a runnable development release. It starts with an empty fleet. The project has no official MTC affiliation and ships no live feed, passenger records, credentials or model weights.
+
+## Start locally
+
+Run these commands from the repository root on Linux with Docker Compose v2 and OpenSSL. Use a fresh clone. Preserve any existing .env file.
+
+```sh
+cd smartbus-ai
+umask 077
+if [ ! -e .env ]; then
+  printf 'JWT_SECRET=%s\nADMIN_PASSWORD=%s\nPOSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 16)" "$(openssl rand -hex 16)" > .env
+fi
+docker compose up -d --build
+docker compose ps
+curl -f http://127.0.0.1:8080/api/v1/buses/live
+```
+
+Open port 8080 locally once the API is ready. Use **Sign in** with username **admin** and the first-run ADMIN_PASSWORD from your private .env. Changing the environment variable after initialization does not rotate an existing password. Keep this file private. On a managed Linux network with a trusted host CA, use `docker compose -f docker-compose.yml -f infrastructure/ca.yml up -d --build` to mount that trust bundle during the build. Stop with `docker compose down`. Keep the named volumes.
+
+The web client, [OpenAPI schema](smartbus-ai/docs/openapi.json) and interactive /docs share one origin. Nginx serves the React build and forwards /api and /ws. The local port binds to loopback. Configure a trusted HTTPS reverse proxy with WebSocket upgrades before connecting other devices. This stack is for development and requires hardening before public deployment.
+
+## Demonstrate a real trip
+
+1. In Operations create a driver with a unique username and a password of at least ten characters. Create a route with at least two verified stops in travel order, one per line in the form `name,latitude,longitude`. Use separate routes for each direction. Register a bus with its actual capacity, driver and route.
+2. Sign in as that driver in another browser. Start a trip and share GPS while stationary or have an assistant operate the device. Browser tracking requires a secure context and the tab to remain open. Allow location access. The web client sends km/h and UTC epoch seconds. The Android client also supports background tracking.
+3. Calibrate the observed onboard count. For automated updates follow the [device guide](smartbus-ai/docs/operations.md). With no count for 90 seconds the displayed count becomes unavailable. Stop and recalibrate if the camera disconnects or misses crossings.
+4. In Explore search by route, vehicle or stop. Open a service to follow the marker. Plan a trip using location permission and an exact destination stop name. Results require a reachable boarding point within 1.5 km, current GPS and usable arrival estimates. If no suitable bus exists the list is empty. Register a passenger account to save favorites.
+5. Review alerts and demand in Operations. End the trip from the driver screen. For an automated demonstration without hardware use the isolated map test below.
+
+## Development and tests
+
+From smartbus-ai use Python 3.12 on Linux x86-64, Node 22 or 24, npm, OpenSSL and Chromium. The lock includes CPU ML packages and camera dependencies. Install libgomp and OpenCV system dependencies such as libGL where needed.
+
+```sh
+./scripts/setup.sh
+. .venv/bin/activate
+set -a
+. ./.env
+set +a
+alembic upgrade head
+uvicorn backend.app.main:app
+```
+
+In a second shell run `cd smartbus-ai/frontend && npm run dev`. The Vite proxy uses port 8000. The local SQLite database is independent of Docker PostgreSQL. Use Alembic before first startup and on updates. The test suite selects a temporary database.
+
+```sh
+# From smartbus-ai with the virtual environment activated
+python -m pytest -q backend/tests
+(cd frontend && npm run lint && npm run build)
+python -m pip install playwright==1.62.0
+# Set CHROMIUM if your browser is outside /usr/bin/chromium
+python scripts/map_test.py
+# With ADMIN_PASSWORD exported and Compose running
+BASE_URL=http://127.0.0.1:8080 python scripts/browser_test.py
+```
+
+## Implementation checklist
+
+| Module | Implemented | Field requirements and limits |
+| --- | --- | --- |
+| GPS | Web and Android telemetry, TLS MQTT bridge, configurable GTFS-RT, trip history, map and 3-second socket snapshots, stale GPS and deviation detection | Verify actual vehicles, clocks, route geometry and feeds. Progress projects onto consecutive stop segments and assumes one-way routes without loops. |
+| Passenger counts | Local YOLOX ONNX decoder, ByteTrack, per-door line crossing, authenticated aggregate events, calibration and capacity alerts | Supply approved weights and authorized cameras. Validate occlusion, direction, missed crossings and duplicate tracks. |
+| Arrival estimates | XGBoost training, provider fallback, then labeled stop-distance and recent-speed estimate | No local trained model. Baseline uses straight segments between stops. OSRM helper is separate. |
+| Crowd forecasting | LightGBM stop and 15/30 minute training, model registry and review, forecast fields | Requires completed measured trips and independent validation. No accuracy claims. |
+| Recommendations and fleet | Direct-service ranking, accessibility, favorites, driver assignment, alerts, charts, reports and device revocation | Transfer search, full demand heatmaps, schedule delay analysis and comprehensive historical reports remain open. |
+
+See [operations and hardware](smartbus-ai/docs/operations.md), [architecture diagrams](smartbus-ai/docs/architecture.md) and [verification report](smartbus-ai/docs/verification.md). The single Expo app switches between passenger and driver experiences. Administration is web-based.

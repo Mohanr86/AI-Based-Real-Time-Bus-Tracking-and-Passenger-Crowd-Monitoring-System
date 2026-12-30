@@ -1,0 +1,39 @@
+# Operator guide
+
+## Security and transport
+
+Keep .env, certificates, device keys and model files outside source control. Set unique high-entropy credentials. Use a TLS terminator in front of Nginx. Restrict API documentation and operator endpoints at the network boundary. Sessions use one-hour HS256 JWTs with Argon2 password hashes. Refresh with a valid token before expiry. Logout invalidates the account's tokens. Device keys are opaque, stored hashed, scoped to bus and sensor type and displayed once. Revoke and reissue after reassignment or compromise. Valkey stores rate-limit state. Check proxy IP forwarding and connection limits before a multi-user rollout. Use separate least-privilege database roles in production.
+
+The API accepts UTC epoch seconds. GPS speed is km/h, heading degrees, accuracy meters. Use a new UUID per event. The backend rejects duplicate, stale and out-of-order telemetry. GPS expires after 90 seconds. An offset above 300 m suppresses predictions and triggers a deviation alert. Support for durable offline replay is pending. Missing packets require operator review. Only a driver assigned to the bus can start its trip. End trips before changing assignments.
+
+### Android
+
+In mobile run npm ci. Provide EXPO_PUBLIC_API_URL with the HTTPS origin without a trailing slash and MAPS_KEY for Google Maps Android SDK restricted to your package and signing key. Build on a machine with Android Studio, JDK 17 and SDK 36 using npm run android. Use a development build for foreground service and background location. Grant location while in use, then background access for driver mode. The camera reads stop-name QR codes on demand. Reminders use local notifications. Pause sharing or end the trip to stop location updates. Test screen lock, battery optimization and token expiry before operation. One client serves both roles. Expo export produces a JS bundle only.
+
+### Camera
+
+Use an approved local Python environment with requirements.lock. Set API to the HTTPS origin, BUS to the internal numeric bus ID, DEVICE_KEY to that bus's camera credential, CAMERA to a camera index or authorized stream URI, ONNX to a local YOLOX-Nano raw COCO model and MODEL_SHA256 to the verified distributor digest. Verify model, training dataset and distribution licenses independently before installing weights. No third-party model is bundled. The decoder expects unnormalized BGR, square top-left letterboxing, strides 8/16/32 and an undecoded [1,N,85] output. SIZE defaults to 416. Use an appropriate ONNX Runtime GPU installation and GPU=1 for CUDA. CPU is the tested import path.
+
+Mount one camera per disjoint doorway. Start a trip and calibrate before running `python iot/camera_agent/agent.py`. Use LINE between 0 and 1 for the horizontal threshold and REVERSE=1 to invert boarding direction. DIAGNOSTIC=1 draws local boxes and temporary IDs. Restrict diagnostic access. Raw frames are neither saved nor transmitted by the agent. Detection confidence describes visible tracks, not count accuracy. Each door sends aggregate changes and a heartbeat every 20 seconds. A missed update or device failure can invalidate the total. Halt and recalibrate after interruption. Separate camera clocks must be synchronized.
+
+### ESP32 and MQTT
+
+Connect a 3.3 V logic GPS module TX to GPIO16, optional RX to GPIO17, common ground and module-rated power. Use 9600 baud. Install Arduino ESP32 core, TinyGPSPlus and PubSubClient. Create ignored secrets.h next to the sketch with string constants SSID, WIFI_PASSWORD, BROKER, MQTT_USER, MQTT_PASSWORD, CA_CERT (PEM trust anchor) and integer BUS. Flash iot/esp32_gps/esp32_gps.ino. Configure a separate TLS broker on port 8883. Disable anonymous access. Give each device write permission only for smartbus/<numeric bus ID>/gps or /occupancy. Give its bridge account read access only for that exact topic. Disable retained telemetry. The broker is external to Compose.
+
+Run one `python iot/bridge.py` per sensor with API, BUS, KIND (gps or occupancy), DEVICE_KEY, CA_FILE, BROKER, MQTT_USER and MQTT_PASSWORD. Use the bridge account here. Match the JSON schema in /docs. The firmware uses QoS 0. Test reconnects and delivery loss. The bridge validates topic and vehicle binding. Dedicated alert and heartbeat topics and persistent queues remain future work.
+
+### External data
+
+Review provider licensing, provenance, usage limits and consent first. The Reclaim Chennai documentation request was denied by the cloud proxy. No public feed is enabled. After approval, scripts/check_feeds.py probes the seven candidates for HTTP and basic parsing. Inspect fields and timestamps before ingestion. Never treat interpolation as measured GPS or infer occupancy from GPS.
+
+Run scripts/transport.py with API and DEVICE_KEY. For schedule import use a temporary administrator bearer token in DEVICE_KEY, SCHEDULE pointing to an authorized GTFS zip, TRIP with one trip ID and LINE with a unique route name. For live positions provide a GPS device key, GTFS_RT HTTPS vehicle positions URL, VEHICLE, ROUTE, BUS, INTERVAL in seconds and MEASURED_GPS=confirmed only after confirming measured provenance. Start the matching trip first. To relay provider estimates also supply TRIP, TRIP_UPDATES and STOP_MAP as JSON mapping provider stop IDs to local numeric stop IDs. Use one process per mapping and supervise failures. No third-party API key is embedded. The optional road_distance function takes a configured OSRM host and ordered stops. Check OpenStreetMap attribution, ODbL and tile usage policies before scaling. Use an authorized tile service at fleet scale.
+
+### Model review and maintenance
+
+All application timestamps use UTC epoch seconds. Features include local Asia/Kolkata hour and weekday. GPS samples create prediction snapshots at most every 30 seconds on approach. First proximity within 40 m labels stop arrival. Camera counts around arrivals provide crowd labels. Review geofences and remove bad trips before training. Stop forecasts target total at arrival and cumulative boarding and alighting through the arrival window. Time horizons require continuing measurements. Train from Operations or schedule python -m scripts.train in the same database and artifact environment. Require 20 distinct trip start times, 200 examples and 20 examples per chronological split. Trips crossing 70/15/15 boundaries are excluded. Validation selects tree counts, held-out data supplies MAE and RMSE. These minimums alone do not establish field accuracy. Compare across routes and service periods with trusted observations and baseline errors before approving. Activating an earlier reviewed version rolls back the model. Load only operator-controlled artifacts. Never accept untrusted joblib files.
+
+Default THRESHOLDS is 30,60,85,100 percent. WEIGHTS is .35,.35,.2,.1 for wait, crowd, ride and walking. Use positive weights. Scores use capped ratios to 1 h, 125% load, 2 h and 1.5 km. Lower is better. Unknown load receives a ranking penalty equivalent to 75% and remains marked unavailable. Passenger walking speed is assumed to be 1.3 m/s.
+
+### Backup
+
+Use docker compose exec -T db pg_dump -U postgres -Fc postgres redirected into a protected backup outside the repository. Back up the matching models volume and protect both with encryption and access controls. Practice pg_restore into an isolated empty PostGIS database before switching traffic. Apply approved retention and deletion policies for GPS histories. Automated retention is pending. Never commit database dumps, passenger records or raw video.

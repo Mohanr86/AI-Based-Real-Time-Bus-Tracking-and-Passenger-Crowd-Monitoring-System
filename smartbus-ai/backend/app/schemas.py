@@ -52,6 +52,7 @@ class Packet(Selection):
 
 
 class Fix(Packet, Point):
+    arrival_times: dict[int, int] = Field(default_factory=dict, max_length=200)
     speed: float | None = Field(None, ge=0, le=180)
     heading: float | None = Field(None, ge=0, le=360)
     accuracy: float | None = Field(None, ge=0, le=500)

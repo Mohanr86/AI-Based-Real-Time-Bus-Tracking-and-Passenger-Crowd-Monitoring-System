@@ -1,6 +1,6 @@
 """Opt-in adapters. Only relay positions the provider documents as GPS fixes."""
 
-import csv, io, os, time, uuid, zipfile
+import json, csv, io, os, time, uuid, zipfile
 import httpx
 from google.transit import gtfs_realtime_pb2 as gtfs
 
@@ -39,7 +39,7 @@ def road_distance(host, points):
     return r.json()["routes"][0]["distance"]
 
 
-def positions(raw, vehicle, route, bus):
+def positions(raw, vehicle, route, bus, trip=None):
     feed = gtfs.FeedMessage()
     feed.ParseFromString(raw)
     for e in feed.entity:
@@ -48,6 +48,7 @@ def positions(raw, vehicle, route, bus):
             e.is_deleted
             or v.vehicle.id != vehicle
             or v.trip.route_id != route
+            or (trip and v.trip.trip_id != trip)
             or not v.timestamp
             or not v.HasField("position")
         ):
@@ -92,8 +93,20 @@ if __name__ == "__main__":
             response = httpx.get(env["GTFS_RT"], timeout=15)
             response.raise_for_status()
             for fix in positions(
-                response.content, env["VEHICLE"], env["ROUTE"], int(env["BUS"])
+                response.content,
+                env["VEHICLE"],
+                env["ROUTE"],
+                int(env["BUS"]),
+                env.get("TRIP"),
             ):
+                if env.get("TRIP_UPDATES"):
+                    times = httpx.get(env["TRIP_UPDATES"], timeout=15)
+                    times.raise_for_status()
+                    fix["arrival_times"] = {
+                        local: value
+                        for external, local in json.loads(env["STOP_MAP"]).items()
+                        if (value := provider_eta(times.content, env["TRIP"], external))
+                    }
                 r = httpx.post(
                     env["API"] + "/api/v1/telemetry/gps", headers=headers, json=fix
                 )

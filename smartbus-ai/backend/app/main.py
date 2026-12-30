@@ -397,6 +397,7 @@ def ingest(s, a, auth, cls):
     source = f"{kind}:{d.id}" if d else "driver"
     if not d:
         u = user(auth, s)
+        source = u.role
         require(u.id == b.driver or u.role == "admin")
         if cls == Count:
             require(a.initial is not None, "Only calibration permitted")
@@ -412,6 +413,14 @@ def ingest(s, a, auth, cls):
     values = dict(trip=t.id, uid=str(a.uid), source=source, ts=a.ts)
     if cls == GPS:
         stops = stations(s, b.route)
+        if a.arrival_times:
+            require(
+                d
+                and set(a.arrival_times).issubset({p.id for p in stops})
+                and all(a.ts <= v <= a.ts + 86400 for v in a.arrival_times.values()),
+                "Invalid provider estimates",
+                422,
+            )
         offset, pos = match(a, stops)
         if offset > 300:
             if not prev or prev.offset <= 300:
@@ -432,6 +441,7 @@ def ingest(s, a, auth, cls):
                 speed=a.speed,
                 heading=a.heading,
                 accuracy=a.accuracy,
+                arrival_times=a.arrival_times,
                 offset=offset,
                 progress=t.progress,
             )
@@ -525,7 +535,7 @@ def models(s=Depends(db)):
 
 @api.post("/admin/models/train")
 def train(kind: str, s=Depends(db), _=Depends(admin)):
-    require(kind in ("crowd", "eta"), "Unknown model", 422)
+    require(kind in ("crowd", "eta", "15min", "30min"), "Unknown model", 422)
     return fit(s, kind)
 
 

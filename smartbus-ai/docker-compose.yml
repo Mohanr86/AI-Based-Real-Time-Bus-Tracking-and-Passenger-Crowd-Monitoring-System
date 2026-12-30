@@ -1,0 +1,38 @@
+services:
+  db:
+    image: postgis/postgis:16-3.5
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+    volumes:
+      - records:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD","pg_isready","-U","postgres"]
+      interval: 4s
+      retries: 20
+  cache:
+    image: valkey/valkey:8-alpine
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?required}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?required}
+      DATABASE_URL: postgresql+psycopg://postgres:${POSTGRES_PASSWORD}@db/postgres
+      CACHE_URL: redis://cache:6379
+    volumes:
+      - models:/app/artifacts
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_started
+  web:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    ports: ["127.0.0.1:8080:80"]
+    depends_on: [api]
+volumes:
+  records:
+  models:

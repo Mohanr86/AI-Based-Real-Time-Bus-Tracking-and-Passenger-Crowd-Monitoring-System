@@ -117,6 +117,7 @@ class Observation(Entity):
 
 
 class GPS(Observation):
+    arrival_times = Column(JSON)
     __tablename__ = "gps_locations"
     lat = Column(Float)
     lon = Column(Float)

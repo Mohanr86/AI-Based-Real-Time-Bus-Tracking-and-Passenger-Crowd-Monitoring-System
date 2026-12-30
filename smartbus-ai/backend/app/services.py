@@ -114,6 +114,9 @@ def snapshot(s, bus, private=False):
             if prediction:
                 eta = round(prediction[0])
                 source = "XGBoost"
+            elif (fix.arrival_times or {}).get(str(stop.id), 0) > now():
+                eta = round(fix.arrival_times[str(stop.id)] - now())
+                source = "Provider estimate"
             elif speed and speed >= 1:
                 eta = round(max(0, remaining) * 3.6 / speed)
                 source = "Stop distance / recent speed"
@@ -137,7 +140,29 @@ def snapshot(s, bus, private=False):
         if private:
             item["features"] = features
         items.append(item)
+    horizons = {}
+    if online and fresh:
+        dt = datetime.fromtimestamp(fix.ts, TZ)
+        for kind in ("15min", "30min"):
+            forecast = predict(
+                models.get(kind),
+                [
+                    speed if speed is not None else -1,
+                    bus.capacity,
+                    total,
+                    bus.route,
+                    dt.hour,
+                    dt.weekday(),
+                    count.boarded,
+                    count.alighted,
+                ],
+            )
+            if forecast:
+                horizons[kind] = dict(
+                    zip(["occupancy", "boarded", "alighted"], map(round, forecast))
+                )
     return dict(
+        horizons=horizons,
         id=bus.id,
         number=bus.number,
         route=bus.route,

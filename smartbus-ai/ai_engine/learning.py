@@ -13,6 +13,39 @@ TARGETS = ("eta", "occupancy", "boarded", "alighted")
 def samples(s, kind):
     rows = []
     for trip in s.query(Trip).filter(Trip.end.isnot(None)).order_by(Trip.start):
+        if kind in ("15min", "30min"):
+            horizon = int(kind[:2]) * 60
+            seen = set()
+            for p in s.query(Prediction).filter_by(trip=trip.id):
+                if p.ts in seen or p.features[3] < 0:
+                    continue
+                seen.add(p.ts)
+                counts = (
+                    s.query(Count)
+                    .filter_by(trip=trip.id)
+                    .filter(Count.ts > p.ts, Count.ts <= p.ts + horizon)
+                    .order_by(Count.ts)
+                    .all()
+                )
+                if (
+                    counts
+                    and counts[-1].ts >= p.ts + horizon - 30
+                    and all(c.source.startswith("camera") for c in counts)
+                ):
+                    rows.append(
+                        (
+                            trip.id,
+                            trip.start,
+                            trip.end,
+                            p.features[1:5] + p.features[6:],
+                            [
+                                counts[-1].total,
+                                sum(c.boarded for c in counts),
+                                sum(c.alighted for c in counts),
+                            ],
+                        )
+                    )
+            continue
         for a in s.query(Arrival).filter_by(trip=trip.id):
             preds = (
                 s.query(Prediction)

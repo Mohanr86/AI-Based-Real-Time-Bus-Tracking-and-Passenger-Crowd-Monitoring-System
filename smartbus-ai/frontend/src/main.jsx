@@ -258,6 +258,11 @@ function Explore({ saved = false }) {
                     ° · ±{b.location.accuracy ?? "—"} m · {b.progress}% complete
                   </p>
                 )}
+                {Object.entries(b.horizons || {}).map(([time, h]) => (
+                  <p key={time}>
+                    {time} forecast · {h.occupancy} aboard
+                  </p>
+                ))}
                 {!b.models.crowd && <p>Forecast · Insufficient data</p>}
                 {b.stops.map((p, i) => (
                   <div className="station" key={i}>
@@ -562,7 +567,54 @@ function Admin() {
       </p>
       <div className="gridcards">
         <article>
+          <h2>Current operations</h2>
+          <p>
+            {fleet.filter((b) => b.trip).length} active trips ·{" "}
+            {fleet.filter((b) => b.trip && !b.online).length} GPS offline
+          </p>
+          <p>
+            {fleet.filter((b) => b.percent > 100).length} over capacity ·{" "}
+            {fleet.filter((b) => b.percent == null).length} counts unavailable
+          </p>
+          {fleet.map((b) => (
+            <p key={b.id}>
+              #{b.id} {b.number} ·{" "}
+              {b.online ? "Live" : b.trip ? "Offline" : "Off duty"} ·{" "}
+              {b.occupancy ?? "—"} / {b.capacity}
+            </p>
+          ))}
+        </article>
+        <article>
           <h2>Passenger demand</h2>
+          {stats.length > 0 && (
+            <div className="flex gap-2">
+              <button
+                onClick={() => {
+                  const csv = [
+                    "Bus,Boarded,Alighted,Peak",
+                    ...stats.map((r) =>
+                      [
+                        "\"'" + r.bus.replaceAll('"', '""') + '"',
+                        r.boarded,
+                        r.alighted,
+                        r.peak,
+                      ].join(","),
+                    ),
+                  ].join("\n");
+                  const link = document.createElement("a");
+                  link.download = "demand.csv";
+                  link.href = URL.createObjectURL(
+                    new Blob([csv], { type: "text/csv" }),
+                  );
+                  link.click();
+                  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+                }}
+              >
+                CSV
+              </button>
+              <button onClick={() => window.print()}>Print / PDF</button>
+            </div>
+          )}
           <select value={days} onChange={(e) => Y(e.target.value)}>
             {[1, 7, 30].map((d) => (
               <option key={d} value={d}>
@@ -660,7 +712,7 @@ function Admin() {
         </article>
         <article>
           <h2>Prediction models</h2>
-          {["eta", "crowd"].map((k) => (
+          {["eta", "crowd", "15min", "30min"].map((k) => (
             <Form
               key={k}
               title={"Train " + k}
