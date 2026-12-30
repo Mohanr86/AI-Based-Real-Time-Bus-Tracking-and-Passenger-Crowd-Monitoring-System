@@ -127,6 +127,16 @@ def fit(s, kind):
             mae=float(mean_absolute_error(t, pred)),
             rmse=float(root_mean_squared_error(t, pred)),
         )
+        if key == "eta":
+            from statistics import median
+
+            metrics[key]["median_absolute_error"] = float(median(abs(pred - t)))
+        if key == "occupancy":
+            from .evaluation import capacity_metrics
+
+            metrics["over_capacity"] = capacity_metrics(
+                t, pred, T.iloc[:, 2 if kind == "crowd" else 1]
+            )
         models.append(model)
     version = uuid4().hex
     ROOT.mkdir(exist_ok=True, parents=True)

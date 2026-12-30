@@ -1,12 +1,14 @@
 """Service alerts, trip supervision and retrospective fleet reports."""
 
-import asyncio
+import asyncio, json
+from ai_engine.evaluation import drift, summarize
 import logging
 from collections import defaultdict
 from datetime import datetime
 from sqlalchemy.exc import IntegrityError
 from .models import (
     Session,
+    Model,
     Bus,
     Preference,
     Favorite,
@@ -67,7 +69,9 @@ def supervise(s, ts):
                     s,
                     b,
                     f"{device.kind} device #{device.id} offline",
-                    f"device:{t.id}:{device.id}:{seen}",
+                    f"recalibrate:{t.id}:{device.id}:{seen}"
+                    if device.kind == "camera"
+                    else f"device:{t.id}:{device.id}:{seen}",
                     False,
                 )
         plan = s.query(Schedule).filter_by(trip=t.id).first()
@@ -104,6 +108,10 @@ def insights(s, days):
     hours = defaultdict(int)
     daily = defaultdict(int)
     errors = defaultdict(list)
+    versions = defaultdict(list)
+    registry = {
+        m.version: m for m in s.query(Model).filter(Model.kind.in_(["eta", "crowd"]))
+    }
     unmatched = 0
     used = set()
     for t in s.query(Trip).filter((Trip.end == None) | (Trip.end >= cutoff)):
@@ -136,7 +144,13 @@ def insights(s, days):
             at = arrivals.get(p.stop)
             if not at or at <= p.ts:
                 continue
+            try:
+                tags = json.loads(p.version or "{}")
+            except ValueError:
+                tags = {}  # Historical records lack structured source metadata.
             if p.eta is not None:
+                if tags.get("eta") in registry:
+                    versions[tags["eta"]].append(p.eta - (at - p.ts))
                 errors["ETA (seconds)"].append(p.eta - (at - p.ts))
             if p.occupancy is not None:
                 observed = next(
@@ -147,6 +161,8 @@ def insights(s, days):
                     and observed.ts >= at - 30
                     and observed.source.startswith("camera:")
                 ):
+                    if tags.get("crowd") in registry:
+                        versions[tags["crowd"]].append(p.occupancy - observed.total)
                     errors["Occupancy (people)"].append(p.occupancy - observed.total)
     demand = []
     for key, (on, off) in stops.items():
@@ -168,12 +184,19 @@ def insights(s, days):
         daily=dict(sorted(daily.items())),
         stops=sorted(demand, key=lambda d: -d["boarded"]),
         unmatched=unmatched,
-        errors={
-            label: dict(
-                n=len(v),
-                mae=round(sum(map(abs, v)) / len(v), 2),
-                rmse=round((sum(x * x for x in v) / len(v)) ** 0.5, 2),
+        errors={label: summarize(v) for label, v in errors.items()},
+        drift=[
+            dict(
+                version=m.version,
+                kind=m.kind,
+                **drift(
+                    versions[m.version],
+                    m.metrics.get("eta" if m.kind == "eta" else "occupancy", {}).get(
+                        "mae"
+                    ),
+                ),
             )
-            for label, v in errors.items()
-        },
+            for m in registry.values()
+            if m.active or versions[m.version]
+        ],
     )

@@ -48,8 +48,9 @@ services:
     env_file: ./private/bridge.env
     environment:
       CA_FILE: /run/trust/ca.pem
-    volumes: ["./private/ca.pem:/run/trust/ca.pem:ro"]
-    command: ["python","iot/bridge.py"]
+      QUEUE_DB: /queue/pending.db
+    volumes: ["./private/ca.pem:/run/trust/ca.pem:ro","delivery:/queue"]
+    command: ["python","-m","iot.bridge"]
   camera:
     profiles: ["vision"]
     build:
@@ -80,4 +81,5 @@ services:
     command: ["python","-m","scripts.train"]
 volumes:
   records:
+  delivery:
   models:

@@ -364,7 +364,12 @@ function Explore({ saved = false }) {
               <>
                 <p>
                   {b.occupancy ?? "—"} / {b.capacity} passengers ·{" "}
-                  {b.count_source || "No count"} · {when(b.count_time)} IST
+                  {b.count_status} · {b.count_source || "No count"}{" "}
+                  {b.confidence != null &&
+                    " · Track confidence " +
+                      Math.round(b.confidence * 100) +
+                      "%"}{" "}
+                  · {when(b.count_time)} IST
                 </p>
                 {b.location && (
                   <p>
@@ -686,6 +691,7 @@ function Driver() {
               GPS {b.online ? "online" : "offline"} · {b.occupancy ?? "—"} /{" "}
               {b.capacity} aboard · {b.crowd}
             </p>
+            <p>Count · {b.count_status}</p>
             {b.percent > 100 && <strong role="alert">Over capacity</strong>}
             <p>
               Next ·{" "}

@@ -1,7 +1,7 @@
 module.exports = ({ config }) => ({
   ...config,
-  android: {
-    ...config.android,
-    config: { googleMaps: { apiKey: process.env.MAPS_KEY } },
-  },
+  plugins: [
+    ...config.plugins,
+    ["react-native-maps", { androidGoogleMapsApiKey: process.env.MAPS_KEY }],
+  ],
 });

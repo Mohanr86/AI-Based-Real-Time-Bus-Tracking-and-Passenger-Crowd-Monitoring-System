@@ -105,6 +105,20 @@ def test_supervision_and_privacy():
         request("telemetry/gps", packet(lat=13, lon=80, speed=10))
         request("telemetry/passenger-count", packet(initial=19))
         use(device["key"])
+        pulse = packet(device=device["id"])
+        request("telemetry/heartbeat", pulse)
+        request(
+            "telemetry/heartbeat", {**pulse, "device": device["id"] + 1}, status=403
+        )
+        request("telemetry/heartbeat", {**pulse, "ts": ts - 200}, status=422)
+        request("telemetry/alerts", {**pulse, "code": "gps_no_fix"}, status=422)
+        for _ in range(2):
+            request("telemetry/alerts", {**pulse, "code": "count_uncertain"})
+        assert request("buses/1/occupancy")["occupancy"] is None
+        request("telemetry/passenger-count", packet(boarded=3), status=409)
+        use(driver)
+        request("telemetry/passenger-count", packet(initial=19))
+        use(device["key"])
         request("telemetry/passenger-count", packet(boarded=3))
         with Session() as s:
             supervise(s, ts + 850)
@@ -119,7 +133,8 @@ def test_supervision_and_privacy():
         use(admin)
         reasons = [a["reason"] for a in request("admin/alerts")]
         assert (
-            len(reasons) == 5
+            len(reasons) == 6
+            and sum("count uncertain" in r for r in reasons) == 1
             and reasons.count("GPS offline") == 1
             and "Arrival overdue" in reasons
         )
@@ -212,3 +227,98 @@ def test_retention_dry_run_and_active_trip_safety():
         prune(s, 2, True)
         assert s.query(GPS).one().trip == 2
         assert not s.query(Notice).one().seen
+
+
+def test_two_doors_and_forecast_warning(monkeypatch):
+    """No physical device or trained artifact is required for this isolated integration test."""
+    from backend.app.models import (
+        User,
+        Route,
+        Link,
+        Stop,
+        Bus,
+        Model,
+        Trip,
+        Count,
+        Device,
+        Alert,
+        Prediction,
+    )
+    from backend.app.main import digest
+    from backend.app.services import snapshot
+    from backend.app.operations import insights
+    import json
+
+    with TestClient(app) as client, Session() as s:
+        operator = s.query(User).filter_by(role="admin").one()
+        s.add_all(
+            [
+                Route(id=1, name="fixture"),
+                Stop(id=1, name="A", lat=13, lon=80),
+                Stop(id=2, name="B", lat=13, lon=80.01),
+            ]
+        )
+        s.flush()
+        s.add_all(
+            [
+                Link(route=1, stop=1, seq=0),
+                Link(route=1, stop=2, seq=1),
+                Bus(id=1, number="X", route=1, capacity=20, driver=operator.id),
+            ]
+        )
+        s.flush()
+        s.add(Trip(id=1, bus=1, driver=operator.id, route=1))
+        s.flush()
+        s.add(
+            Count(
+                trip=1,
+                uid=str(uuid.uuid4()),
+                ts=time.time(),
+                source="driver",
+                total=10,
+                boarded=0,
+                alighted=0,
+            )
+        )
+        for i in (1, 2):
+            s.add(Device(id=i, kind="camera", bus=1, digest=digest(str(i))))
+        s.add(Device(id=3, kind="gps", bus=1, digest=digest("3")))
+        s.add(
+            Model(
+                kind="crowd",
+                version="fixture",
+                active=True,
+                metrics={"occupancy": {"mae": 1.5}},
+            )
+        )
+        s.commit()
+        monkeypatch.setattr(
+            "backend.app.services.predict",
+            lambda version, x: [22, 10, 0] if version == "fixture" else None,
+        )
+
+        def send(sensor_key, path, **kw):
+            r = client.post(
+                "/api/v1/telemetry/" + path,
+                headers={"Authorization": f"Bearer {sensor_key}"},
+                json=dict(bus=1, ts=time.time(), uid=str(uuid.uuid4()), **kw),
+            )
+            assert r.status_code == 200, r.text
+
+        def current():
+            s.expire_all()
+            return snapshot(s, s.get(Bus, 1))
+
+        send(1, "passenger-count", boarded=1)
+        assert current()["occupancy"] is None
+        send(2, "passenger-count", boarded=1)
+        assert current()["occupancy"] == 12
+        send(3, "gps", lat=13, lon=80, speed=30)
+        assert current()["stops"][1]["forecast"]["level"] == "Over capacity"
+        assert s.query(Alert).one().reason == "Forecast over capacity at B"
+        assert json.loads(s.query(Prediction).one().version)["crowd"] == "fixture"
+        send(3, "gps", lat=13, lon=80.01, speed=30)
+        send(2, "passenger-count", boarded=1)
+        assert insights(s, 7)["drift"][0]["observed_mae"] == 9
+        send(1, "alerts", code="camera_disconnected", device=1)
+        assert current()["count_status"] == "Recalibration required"

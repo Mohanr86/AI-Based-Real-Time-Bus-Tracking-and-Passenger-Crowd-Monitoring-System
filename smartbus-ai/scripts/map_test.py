@@ -103,7 +103,8 @@ def exercise(root, password):
             send("gps", lat=13, lon=80.01, speed=22)
             page.get_by_text("50% complete", exact=False).wait_for()
             post("trips/" + str(trip["id"]) + "/end")
-            page.get_by_text("Off duty", exact=False).wait_for()
+            page.get_by_role("button", name="TestRoute TestBus · Off duty").wait_for()
+            page.get_by_text("— / 40 passengers · Off duty").wait_for()
             page.set_viewport_size({"width": 390, "height": 844})
             page.wait_for_function(
                 "document.documentElement.scrollWidth <= window.innerWidth"

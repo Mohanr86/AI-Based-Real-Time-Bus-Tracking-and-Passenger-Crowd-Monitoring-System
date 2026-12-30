@@ -102,12 +102,23 @@ function Insights({ report }) {
       <article>
         <h2>Prediction errors</h2>
         <p>Observed trips · all prediction sources</p>
+        {report.drift.map((row) => (
+          <p key={row.version}>
+            <strong>
+              {row.kind} · {row.version.slice(0, 8)} · {row.status}
+            </strong>
+            <br />
+            {row.samples} outcomes · MAE {row.observed_mae?.toFixed(2) ?? "—"}{" "}
+            vs test reference {row.reference_mae?.toFixed(2) ?? "—"}
+          </p>
+        ))}
         {Object.keys(report.errors).length === 0 && <p>No matched outcomes</p>}
         {Object.entries(report.errors).map(([label, e]) => (
           <div key={label}>
             <strong>{label}</strong>
             <p>
-              {e.n} comparisons · MAE {e.mae} · RMSE {e.rmse}
+              {e.n} comparisons · MAE {e.mae} · Median {e.median} · RMSE{" "}
+              {e.rmse}
             </p>
           </div>
         ))}

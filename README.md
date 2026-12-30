@@ -37,7 +37,7 @@ See the [operator guide](smartbus-ai/docs/operations.md) for the optional Mosqui
 
 ## Development and tests
 
-From smartbus-ai use Python 3.12 on Linux x86-64, Node 22 or 24, npm, OpenSSL and Chromium. The lock includes CPU ML packages and camera dependencies. Install libgomp and OpenCV system dependencies such as libGL where needed.
+From smartbus-ai use Python 3.12 on Linux x86-64, Node 22.13+ or 24.3+, npm, OpenSSL and Chromium. The lock includes CPU ML packages and camera dependencies. Install libgomp and OpenCV system dependencies such as libGL where needed.
 
 ```sh
 ./scripts/setup.sh
@@ -58,7 +58,7 @@ python -m pytest -q backend/tests
 python -m pip install playwright==1.62.0
 # Set CHROMIUM if your browser is outside /usr/bin/chromium
 python scripts/map_test.py
-node --test mobile/delivery.test.mjs
+./scripts/check_android.sh
 python scripts/mqtt_test.py
 # With ADMIN_PASSWORD exported and Compose running
 BASE_URL=http://127.0.0.1:8080 python scripts/browser_test.py
@@ -74,4 +74,4 @@ BASE_URL=http://127.0.0.1:8080 python scripts/browser_test.py
 | Crowd forecasting | LightGBM stop and 15/30 minute training, model registry and review, forecast fields | Requires completed measured trips and independent validation. No accuracy claims. |
 | Recommendations and fleet | Direct and one-transfer ranking, accessibility, favorites, inbox, assignments, schedules, device health, audit logs and demand charts | Field validation, multi-transfer planning and larger-scale historical reporting remain open. |
 
-See [operations and hardware](smartbus-ai/docs/operations.md), [architecture diagrams](smartbus-ai/docs/architecture.md) and [verification report](smartbus-ai/docs/verification.md). The single Expo app switches between passenger and driver experiences. Administration is web-based.
+See [operations and hardware](smartbus-ai/docs/operations.md), [architecture diagrams](smartbus-ai/docs/architecture.md) and [verification report](smartbus-ai/docs/verification.md). The Expo SDK 58 mobile project passed a clean lockfile install and npm audit with zero reported vulnerabilities. Run the Android checks above when dependencies change. The single Expo app switches between passenger and driver experiences. Administration is web-based.

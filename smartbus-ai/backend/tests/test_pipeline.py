@@ -71,3 +71,64 @@ def test_detector_and_tracker():
     head[0, 0, 1] += 0.25
     second = tracker.update_with_detections(detect(session, frame, 416))
     assert first.tracker_id.tolist() == second.tracker_id.tolist()
+
+
+def test_model_monitoring():
+    from ai_engine.evaluation import capacity_metrics, drift, summarize
+
+    rates = capacity_metrics([20, 21, 22, 19], [20, 21, 20, 23], [20] * 4)
+    assert rates["precision"] == rates["recall"] == 0.5
+    assert capacity_metrics([0], [0], [10])["recall"] is None
+    assert drift([2] * 29, 1)["status"] == "Insufficient data"
+    assert drift([2] * 30, 1)["status"] == "Review"
+    assert drift([1] * 30, 1)["status"] == "Within threshold"
+    assert summarize([-1, 3, 2])["median"] == 2
+
+
+def test_provider_recovery_and_optional_updates():
+    from scripts.transport import fetch_feed, relay
+    import httpx, time, json
+
+    delays = []
+    feed = gtfs.FeedMessage()
+    feed.header.gtfs_realtime_version = "2.0"
+    for age in [3, 1000]:
+        v = feed.entity.add(id=str(age)).vehicle
+        v.vehicle.id = "v"
+        v.trip.route_id = "r"
+        v.timestamp = int(time.time()) - age
+        v.position.latitude = 13
+        v.position.longitude = 80
+    attempts = []
+    received = []
+
+    def handle(request):
+        if request.url.host == "feed.test":
+            assert "Authorization" not in request.headers
+            if request.url.path == "/times":
+                return httpx.Response(503)
+            attempts.append(True)
+            if len(attempts) == 1:
+                return httpx.Response(429, headers={"Retry-After": "4"})
+            return httpx.Response(200, content=feed.SerializeToString())
+        assert request.headers["Authorization"] == "Bearer test"
+        received.append(json.loads(request.content))
+        return httpx.Response(200)
+
+    env = dict(
+        API="https://local.test",
+        GTFS_RT="https://feed.test/fixes",
+        TRIP_UPDATES="https://feed.test/times",
+        VEHICLE="v",
+        ROUTE="r",
+        BUS=5,
+    )
+    with httpx.Client(transport=httpx.MockTransport(handle)) as client:
+        fetch_feed(client, env["GTFS_RT"], sleep=delays.append)
+        assert delays == [4]
+        assert relay(client, env, {"Authorization": "Bearer test"})
+        assert (
+            len(received) == 1
+            and received[0]["bus"] == 5
+            and "arrival_times" not in received[0]
+        )

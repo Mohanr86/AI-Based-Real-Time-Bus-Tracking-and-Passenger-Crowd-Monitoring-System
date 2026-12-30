@@ -31,11 +31,11 @@ def verify(root, port, password):
         raise RuntimeError("Broker not ready")
     client.loop_start()
     try:
-        for bus in [1, 2]:
+        for topic in ["1/gps", "1/heartbeat", "1/alerts", "1/occupancy", "2/gps"]:
             ack.clear()
-            client.publish(f"smartbus/{bus}/gps", "{}", qos=1)
+            client.publish(f"smartbus/{topic}", "{}", qos=1)
             assert ack.wait(5)
-        assert reasons == [False, True], reasons
+        assert reasons == [False, False, False, True, True], reasons
     finally:
         client.disconnect()
         client.loop_stop()
@@ -65,7 +65,9 @@ if __name__ == "__main__":
             "-out",
             str(root / "server.pem"),
         )
-        (root / "acl").write_text("user test\ntopic write smartbus/1/gps\n")
+        (root / "acl").write_text(
+            "user test\ntopic write smartbus/1/gps\ntopic write smartbus/1/heartbeat\ntopic write smartbus/1/alerts\n"
+        )
         (root / "passwords").write_text("test:" + password + "\n")
         image = "eclipse-mosquitto:2"
         run(

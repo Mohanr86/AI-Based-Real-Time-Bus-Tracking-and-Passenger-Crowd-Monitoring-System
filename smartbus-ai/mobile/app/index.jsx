@@ -363,6 +363,7 @@ export default function Home() {
                     · {p.forecast?.level || "Forecast unavailable"}
                   </Text>
                 ))}
+              <Text>Count · {b.count_status}</Text>
               {user && !driver && (
                 <Action
                   title={

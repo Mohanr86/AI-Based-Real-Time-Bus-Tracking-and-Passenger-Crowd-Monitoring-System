@@ -2,7 +2,7 @@ from types import SimpleNamespace
 import math, os
 from datetime import datetime
 from zoneinfo import ZoneInfo
-from .models import Stop, Link, GPS, Count, Model, Route, Trip, now
+from .models import Device, Alert, Stop, Link, GPS, Count, Model, Route, Trip, now
 from ai_engine.learning import predict
 
 TZ = ZoneInfo("Asia/Kolkata")
@@ -69,6 +69,47 @@ def active(s, bus):
     return s.query(Trip).filter_by(bus=bus, end=None).first()
 
 
+def count_health(s, bus, trip, count):
+    if not trip:
+        return "Off duty"
+    if not count:
+        return "Awaiting calibration"
+    if now() - count.ts >= 90:
+        return "Count expired"
+    calibration = (
+        s.query(Count)
+        .filter(Count.trip == trip.id, Count.source.in_(["driver", "admin"]))
+        .order_by(Count.ts.desc())
+        .first()
+    )
+    if not calibration:
+        return "Awaiting calibration"
+    if (
+        s.query(Alert)
+        .filter(
+            Alert.bus == bus.id,
+            Alert.ts >= calibration.received,
+            Alert.incident.like("recalibrate:%"),
+        )
+        .first()
+    ):
+        return "Recalibration required"
+    if count.id == calibration.id:
+        return "Calibrated"
+    devices = {
+        f"camera:{d.id}" for d in s.query(Device).filter_by(bus=bus.id, kind="camera")
+    }
+    reporting = {
+        source
+        for (source,) in s.query(Count.source)
+        .filter(Count.trip == trip.id, Count.ts > max(now() - 90, calibration.ts))
+        .distinct()
+    }
+    if not devices or not devices.issubset(reporting):
+        return "Waiting for all doors"
+    return "Measured"
+
+
 def snapshot(s, bus, private=False):
     trip = active(s, bus.id)
     stops = stations(s, bus.route)
@@ -76,7 +117,8 @@ def snapshot(s, bus, private=False):
     fix = latest(s, GPS, trip.id) if trip else None
     count = latest(s, Count, trip.id) if trip else None
     online = bool(fix and now() - fix.ts < 90)
-    fresh = bool(count and now() - count.ts < 90)
+    status = count_health(s, bus, trip, count)
+    fresh = status in ("Measured", "Calibrated")
     total = count.total if fresh else None
     pct = round(100 * total / bus.capacity, 2) if fresh else None
     speed = None
@@ -190,6 +232,7 @@ def snapshot(s, bus, private=False):
         occupancy=total,
         percent=pct,
         crowd=crowd(pct),
+        count_status=status,
         count_time=count.ts if count else None,
         count_source=count.source if count else None,
         confidence=count.confidence if fresh else None,

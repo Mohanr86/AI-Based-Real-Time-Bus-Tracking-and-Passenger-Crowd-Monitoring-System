@@ -85,6 +85,18 @@ def run():
         while True:
             ok, image = cap.read()
             if not ok:
+                cap.release()
+                if os.getenv("DEVICE_ID"):
+                    client.post(
+                        api + "/api/v1/telemetry/alerts",
+                        json=dict(
+                            bus=int(os.environ["BUS"]),
+                            device=int(os.environ["DEVICE_ID"]),
+                            uid=str(uuid.uuid4()),
+                            ts=time.time(),
+                            code="camera_disconnected",
+                        ),
+                    ).raise_for_status()
                 raise RuntimeError("Camera offline. Check and recalibrate.")
             frames += 1
             h, w = image.shape[:2]

@@ -80,3 +80,17 @@ class Journey(Selection):
 
 class Issue(Data):
     message: str = Field(min_length=4, max_length=300)
+
+
+class DevicePulse(Packet):
+    device: int = Field(gt=0)
+
+
+class DeviceFault(DevicePulse):
+    code: Literal[
+        "gps_no_fix",
+        "poor_accuracy",
+        "camera_disconnected",
+        "count_uncertain",
+        "power_low",
+    ]

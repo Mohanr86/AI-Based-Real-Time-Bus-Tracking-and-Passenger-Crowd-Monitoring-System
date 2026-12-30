@@ -19,3 +19,11 @@ private/
 *.pem
 *.key
 *.env
+# Expo prebuild output and private Android signing material
+/smartbus-ai/mobile/android/
+/smartbus-ai/mobile/ios/
+*.keystore
+*.jks
+*.apk
+*.aab
+local.properties

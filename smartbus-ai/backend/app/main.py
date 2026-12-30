@@ -1,7 +1,9 @@
+from .schemas import DevicePulse, DeviceFault
 from contextlib import suppress
 from .models import Audit, Notice, Subscription, Preference, Schedule
 from .schemas import Journey, Issue, Preferences
 from .operations import notify, alert, watch, insights
+import json
 import asyncio, hashlib, secrets, os, jwt
 from contextlib import asynccontextmanager
 from argon2 import PasswordHasher
@@ -44,7 +46,16 @@ from .models import (
     now,
 )
 from .schemas import Account, Line, Vehicle, Selection, Provision, Fix, Delta, Point
-from .services import stations, snapshot, active, latest, distance, match, rank
+from .services import (
+    count_health,
+    stations,
+    snapshot,
+    active,
+    latest,
+    distance,
+    match,
+    rank,
+)
 from ai_engine.learning import fit, load
 
 secret = os.environ["JWT_SECRET"]
@@ -361,6 +372,7 @@ def occupancy(key: int, s=Depends(db)):
             "crowd",
             "count_time",
             "count_source",
+            "count_status",
             "confidence",
         ]
     }
@@ -506,6 +518,49 @@ def revoke(key: int, s=Depends(db), _=Depends(admin)):
     return {"revoked": key}
 
 
+def device_status(s, auth, a):
+    device = (
+        s.query(Device)
+        .filter_by(id=a.device, bus=a.bus, digest=digest(auth.credentials))
+        .with_for_update()
+        .first()
+    )
+    require(device, "Invalid device", 403)
+    require(-5 <= now() - a.ts <= 90, "Stale or future device report", 422)
+    if isinstance(a, DeviceFault):
+        allowed = {
+            "gps": {"gps_no_fix", "poor_accuracy"},
+            "camera": {"camera_disconnected", "count_uncertain"},
+        }
+        require(
+            a.code == "power_low" or a.code in allowed[device.kind],
+            "Wrong sensor type",
+            422,
+        )
+        alert(
+            s,
+            get(s, Bus, a.bus),
+            f"Device #{device.id} · {a.code.replace('_', ' ')}",
+            f"recalibrate:{device.id}:{a.uid}"
+            if a.code in ("camera_disconnected", "count_uncertain")
+            else f"fault:{device.id}:{a.uid}",
+            public=False,
+        )
+    device.last_seen = max(device.last_seen or 0, min(a.ts, now()))
+    s.commit()
+    return {"accepted": True}
+
+
+@api.post("/telemetry/heartbeat")
+def heartbeat(a: DevicePulse, auth=Depends(bearer), s=Depends(db)):
+    return device_status(s, auth, a)
+
+
+@api.post("/telemetry/alerts")
+def fault(a: DeviceFault, auth=Depends(bearer), s=Depends(db)):
+    return device_status(s, auth, a)
+
+
 def ingest(s, a, auth, cls):
     b = get(s, Bus, a.bus)
     kind = "gps" if cls == GPS else "camera"
@@ -576,6 +631,19 @@ def ingest(s, a, auth, cls):
             .first()
         ):
             data = snapshot(s, b, True)
+            for upcoming in [
+                p for p in data["stops"] if not p["passed"] and p["meters"] > 40
+            ][:3]:
+                if (
+                    upcoming["forecast"]
+                    and upcoming["forecast"]["occupancy"] > b.capacity
+                ):
+                    alert(
+                        s,
+                        b,
+                        "Forecast over capacity at " + upcoming["name"],
+                        f"forecast:{t.id}:{upcoming['id']}",
+                    )
             for item in data["stops"]:
                 if item["features"] and item["meters"] > 40:
                     s.add(
@@ -586,7 +654,17 @@ def ingest(s, a, auth, cls):
                             features=item["features"],
                             eta=item["eta"],
                             occupancy=(item["forecast"] or {}).get("occupancy"),
-                            version=str(data["models"]),
+                            version=json.dumps(
+                                {
+                                    "eta": data["models"].get("eta")
+                                    if item["source"] == "XGBoost"
+                                    else None,
+                                    "source": item["source"],
+                                    "crowd": data["models"].get("crowd")
+                                    if item["forecast"]
+                                    else None,
+                                }
+                            ),
                         )
                     )
     else:
@@ -598,6 +676,12 @@ def ingest(s, a, auth, cls):
             total = a.initial
         else:
             require(prev, "Calibrate initial count", 409)
+            require(
+                count_health(s, b, t, prev)
+                not in ("Recalibration required", "Count expired"),
+                "Recalibrate after sensor fault or gap",
+                409,
+            )
             total = prev.total + a.boarded - a.alighted
         require(0 <= total <= 1000, "Invalid count", 422)
         s.add(
