@@ -361,8 +361,11 @@ export default function Home() {
               {options?.length === 0 && <Text>No reachable buses</Text>}
               {options?.map((r) => (
                 <Text key={r.bus.id + "-" + r.transfer?.bus}>
-                  {r.bus.number} · {r.boarding.name} · {r.walk} m walk ·{" "}
+                  {r.bus.number} · {r.bus.line} · {r.boarding.name} · {r.walk} m walk ·{" "}
                   {Math.ceil(r.wait / 60)} min wait · {r.bus.crowd}
+                  {" · Forecast "}{r.boarding.forecast?.level || "unavailable"}
+                  {" · Ride "}{Math.ceil(r.duration / 60)} min
+                  {" · "}{r.destination.name} in {Math.ceil(r.destination.eta / 60)} min
                   {r.transfer &&
                     " · Change at " +
                       r.transfer.stop +
@@ -370,7 +373,8 @@ export default function Home() {
                       r.transfer.number +
                       " in " +
                       Math.ceil(r.transfer.wait / 60) +
-                      " min"}
+                      " min connection"}
+                  {"\n"}{r.explanation}
                 </Text>
               ))}
             </>

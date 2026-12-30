@@ -35,6 +35,15 @@ def test_one_transfer():
 
     assert results()[0]["transfer"]["wait"] == 200
     assert results()[0]["duration"] == 880
+    assert "75%" in results()[0]["explanation"]
+    direct = vehicle(3, station("Here", 120, 80.001), station("There", 1000, 80.05))
+    direct["percent"] = 10
+    other = dict(direct, id=4, percent=90)
+    rows = rank([other, direct], "there", Point(lat=13, lon=80), True)
+    assert rows[0]["bus"]["id"] == 3
+    for row in rows:
+        assert "crowding" in row["explanation"] and "75%" not in row["explanation"]
+        assert round(sum(row["costs"].values()), 5) == row["score"]
     assert not results(walk_limit=50)
     assert not results(transfers=False)
     second["accessible"] = False

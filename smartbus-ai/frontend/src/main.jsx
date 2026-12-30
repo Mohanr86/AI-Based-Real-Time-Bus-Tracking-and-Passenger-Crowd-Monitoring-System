@@ -279,7 +279,7 @@ function Explore({ saved = false }) {
                   " connection, " +
                   r.transfer.crowd +
                   ")"}{" "}
-              · Arrive in {mins(r.destination.eta)}
+              · Arrive in {mins(r.destination.eta)} · {r.explanation}
             </button>
           ))}
         </details>

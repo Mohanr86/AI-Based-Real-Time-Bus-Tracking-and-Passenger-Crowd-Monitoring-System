@@ -10,6 +10,16 @@ LIMITS = list(map(float, os.getenv("THRESHOLDS", "30,60,85,100").split(",")))
 WEIGHTS = list(map(float, os.getenv("WEIGHTS", ".35,.35,.2,.1").split(",")))
 
 
+if (
+    len(WEIGHTS) != 4
+    or not all(math.isfinite(w) and w >= 0 for w in WEIGHTS)
+    or not 0 < sum(WEIGHTS) < math.inf
+):
+    raise ValueError(
+        "WEIGHTS requires four finite nonnegative values with a positive finite total"
+    )
+
+
 def crowd(p):
     if p is None:
         return "Unavailable"
@@ -296,6 +306,7 @@ def rank(fleet, destination, point, accessible, transfers=True, walk_limit=1500)
                             stop=stop["name"],
                             wait=gap,
                             crowd=second["crowd"],
+                            percent=second["percent"],
                             forecast=change["forecast"],
                         )
                     ride = end["eta"] - wait - gap
@@ -305,9 +316,15 @@ def rank(fleet, destination, point, accessible, transfers=True, walk_limit=1500)
                         ride / 7200,
                         walk / 1500,
                     ]
-                    score = sum(w * min(1, x) for w, x in zip(WEIGHTS, factors)) / sum(
-                        WEIGHTS
-                    )
+                    costs = {
+                        label: weight * min(1, value) / sum(WEIGHTS)
+                        for label, weight, value in zip(
+                            ("waiting", "crowding", "ride time", "walking"),
+                            WEIGHTS,
+                            factors,
+                        )
+                    }
+                    score = sum(costs.values())
                     key = (b["id"], second["id"] if second else None)
                     if key not in best or score < best[key]["score"]:
                         best[key] = dict(
@@ -319,5 +336,31 @@ def rank(fleet, destination, point, accessible, transfers=True, walk_limit=1500)
                             duration=ride,
                             transfer=connection,
                             score=round(score, 5),
+                            costs=costs,
                         )
-    return sorted(best.values(), key=lambda r: (r["score"], bool(r["transfer"])))[:20]
+    rows = sorted(best.values(), key=lambda r: (r["score"], bool(r["transfer"])))[:20]
+    for i, row in enumerate(rows):
+        explanation = "One reachable option matches your search."
+        if len(rows) > 1:
+            other = rows[0 if i else 1]
+            if row["score"] == other["score"]:
+                explanation = "Same weighted score as the other top option."
+            else:
+                winner, loser = (other, row) if i else (row, other)
+                factor = max(
+                    row["costs"], key=lambda k: loser["costs"][k] - winner["costs"][k]
+                )
+                explanation = (
+                    f"The largest advantage over the next option is lower weighted {factor}."
+                    if not i
+                    else f"The top option scores better mainly on {factor}."
+                )
+        legs = [(row["bus"], row["boarding"])]
+        if row["transfer"]:
+            legs.append((row["transfer"], row["transfer"]))
+        if any(
+            not stop["forecast"] and bus.get("percent") is None for bus, stop in legs
+        ):
+            explanation += " Missing crowd data is scored at 75% capacity."
+        row["explanation"] = explanation
+    return rows
