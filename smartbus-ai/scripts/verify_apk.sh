@@ -2,7 +2,8 @@
 # Check the packaged app, including permissions after manifest merging.
 set -euo pipefail
 apk=${1:?Provide the SmartBus release APK path}
-tools="${ANDROID_HOME:?Set ANDROID_HOME}/build-tools/37.0.0"
+signer=$(find "${ANDROID_HOME:?Set ANDROID_HOME}/build-tools" -name apksigner -type f | sort -V | tail -1)
+tools=$(dirname "${signer:?Android build tools are missing}")
 "$tools/apksigner" verify --verbose --print-certs "$apk"
 "$tools/zipalign" -c -P 16 4 "$apk"
 manifest=$("$tools/aapt" dump badging "$apk")
