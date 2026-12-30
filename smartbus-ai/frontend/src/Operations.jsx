@@ -35,6 +35,8 @@ function Insights({ report }) {
           onChange={(e) => V(e.target.value)}
         >
           <option value="daily">Day</option>
+          <option value="weekly">ISO week · IST</option>
+          <option value="monthly">Month · IST</option>
           <option value="hours">Hour of day · IST</option>
           <option value="routes">Route</option>
         </select>
@@ -49,6 +51,16 @@ function Insights({ report }) {
           </ResponsiveContainer>
         ) : (
           <p>No camera activity recorded</p>
+        )}
+        {report.peak_hours?.length > 0 && (
+          <p>
+            Peak hour starts at{" "}
+            {report.peak_hours.map((hour) => String(hour).padStart(2, "0") + ":00").join(", ")} IST
+            {" · "}{report.hours[report.peak_hours[0]]} boardings per peak hour across the selected days.
+          </p>
+        )}
+        {(view === "weekly" || view === "monthly") && (
+          <p>Only events in the selected period are counted. First and last bars may cover partial periods.</p>
         )}
         <p>{report.used} buses operated during this period.</p>
       </article>

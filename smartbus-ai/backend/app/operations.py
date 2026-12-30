@@ -107,6 +107,8 @@ def insights(s, days):
     stops = defaultdict(lambda: [0, 0])
     hours = defaultdict(int)
     daily = defaultdict(int)
+    weekly = defaultdict(int)
+    monthly = defaultdict(int)
     errors = defaultdict(list)
     versions = defaultdict(list)
     registry = {
@@ -131,6 +133,8 @@ def insights(s, days):
             stamp = datetime.fromtimestamp(c.ts, TZ)
             hours[stamp.hour] += c.boarded
             daily[stamp.date().isoformat()] += c.boarded
+            weekly[stamp.strftime("%G-W%V")] += c.boarded
+            monthly[stamp.strftime("%Y-%m")] += c.boarded
             routes[route.name] += c.boarded
             nearest = min(arrivals, key=lambda k: abs(arrivals[k] - c.ts), default=None)
             if nearest is None or abs(arrivals[nearest] - c.ts) > 60:
@@ -177,7 +181,11 @@ def insights(s, days):
                 alighted=off,
             )
         )
+    peak = max(hours.values(), default=0)
     return dict(
+        weekly=dict(sorted(weekly.items())),
+        monthly=dict(sorted(monthly.items())),
+        peak_hours=sorted(h for h, count in hours.items() if peak and count == peak),
         used=len(used),
         routes=routes,
         hours=dict(sorted(hours.items())),

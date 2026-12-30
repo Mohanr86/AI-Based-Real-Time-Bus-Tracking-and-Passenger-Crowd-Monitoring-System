@@ -147,7 +147,11 @@ def test_supervision_and_privacy():
             and reasons.count("GPS offline") == 1
             and "Arrival overdue" in reasons
         )
-        assert request("admin/insights")["stops"][0]["boarded"] == 3
+        report = request("admin/insights")
+        assert report["stops"][0]["boarded"] == 3
+        assert sum(report["weekly"].values()) == sum(report["monthly"].values()) == 3
+        assert len(report["peak_hours"]) == 1
+        assert report["hours"][str(report["peak_hours"][0])] == 3
         assert request("admin/devices")[0]["last_seen"]
         assert request("admin/alerts/1/resolve", {})["resolved"]
         assert any(row["resource"] == "devices" for row in request("admin/audit"))

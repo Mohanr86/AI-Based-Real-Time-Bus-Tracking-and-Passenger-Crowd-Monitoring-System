@@ -19,6 +19,11 @@ with sync_playwright() as p:
     page.locator("input[type=password]").first.fill(os.environ["ADMIN_PASSWORD"])
     page.get_by_role("button", name="Sign in").click()
     page.get_by_text("Fleet overview").wait_for()
+    grouping = page.get_by_label("Demand grouping")
+    for period in ("weekly", "monthly"):
+        grouping.select_option(period)
+        page.get_by_text("Only events in the selected period", exact=False).wait_for()
+    grouping.select_option("hours")
     page.get_by_role("link", name="Explore").click()
     page.get_by_placeholder("Bus number, route or stop").fill("no-match")
     page.get_by_text("No matches").wait_for()
