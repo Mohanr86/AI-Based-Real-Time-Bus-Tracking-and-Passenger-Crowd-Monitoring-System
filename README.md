@@ -1,8 +1,8 @@
 # SmartBus AI
 
-## SmartBus Live 3.0
+## SmartBus Live 4.0
 
-[Download the Android APK](smartbus-ai/releases/SmartBus-Pair.apk) for driver and passenger. [Search, tracking and privacy](smartbus-ai/docs/pair.md). Drivers can opt into public GPS sharing. Passengers search by bus number or ordered stops and receive background proximity alerts without a code. Only drivers using this version appear.
+[Download the Android APK](smartbus-ai/releases/SmartBus-Pair.apk) for driver and passenger. [Search, tracking and privacy](smartbus-ai/docs/pair.md). Drivers can opt into public GPS sharing. Passengers search by bus number or ordered stops, follow the moving bus on an in-app map, check per-stop ETAs and receive background proximity alerts without a code. Install version 4 on both phones. Only drivers using this version appear.
 
 ## Deploy the separate fleet API
 
