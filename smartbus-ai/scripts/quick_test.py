@@ -51,6 +51,36 @@ with sync_playwright() as p:
     for w in [320, 360, 412]:
         page.set_viewport_size({"width": w, "height": 780})
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert not page.locator('input[type=url], a[href="/connect"]').count()
+    page.context.grant_permissions(["geolocation"])
+    page.context.set_geolocation({"latitude": 13, "longitude": 80, "accuracy": 5})
+    page.click("#rideLink")
+    page.click("#track")
+    page.wait_for_selector("#savePlace:enabled")
+    page.fill("#place", "My stop")
+    page.click("#savePlace")
+    assert "Stop nearby" in page.inner_text("#remaining")
+    # Feed timed fixes directly so browser location overrides cannot reset a watch.
+    page.evaluate("""() => {
+      const timestamp = Date.now();
+      previous = null;
+      for (const [offset, latitude] of [[-10000,13],[0,13.001]]) {
+        position({timestamp:timestamp+offset, coords:{latitude,longitude:80,accuracy:5,speed:11}});
+      }
+    }""")
+    assert page.inner_text("#distance") == "0.11"
+    assert page.inner_text("#speed") == "40"
+    assert "111 m" in page.inner_text("#remaining")
+    page.set_viewport_size({"width": 390, "height": 920})
+    page.screenshot(path="docs/screenshots/ride.png", full_page=True)
+    page.click("#track")
+    assert page.locator("#savePlace").is_disabled()
+    page.reload()
+    page.select_option("#target", label="My stop")
+    page.click("#forget")
+    assert page.locator("#target option").count() == 1
+    page.click("#rideLink")
+    page.wait_for_selector("#finder")
     page.route_web_socket(
         "**/ws/buses/live",
         lambda ws: ws.send(
@@ -60,6 +90,7 @@ with sync_playwright() as p:
     page.goto("https://live.invalid/quick.html")
     page.get_by_text("42", exact=True).wait_for()
     assert "Connected" in page.inner_text("#status")
+    assert page.evaluate("JSON.parse(localStorage.routes)[0].stops[0]") == {"name": "A"}
     times = page.evaluate("""() => {
       update(Array.from({length:1000}, (_, id) => ({id,number:String(id),line:'Bus',online:true,
         stops:Array.from({length:20},(_,i)=>({name:'Stop '+i,eta:i*120}))})));

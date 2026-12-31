@@ -87,7 +87,7 @@ Training now records median absolute ETA error and capacity classification count
 
 ## SmartBus Lite
 
-[Download the test APK](../releases/SmartBus-Lite.apk). This separate package bundles the web dashboard and passenger and driver screens. Use Android 7 or newer with an up-to-date Android System WebView. Enter the trusted HTTPS origin of your own SmartBus deployment each time you open the app. The server must support /api/v1 and /ws on the same host. The app remembers the last address. Keep the app visible for GPS and use the full native app for background location. Lite has no native QR scanner or native reminders. Android WebView file downloads are unsupported.
+[Download the test APK](../releases/SmartBus-Lite.apk). This separate package bundles the web dashboard and passenger and driver screens. Use Android 7 or newer with an up-to-date Android System WebView. The operator can set SMARTBUS_ORIGIN to the trusted HTTPS origin when building the APK. Riders never enter a URL. The server must support /api/v1 and /ws on the same host. Keep the app visible for GPS and use the full native app for background location. Lite has no native QR scanner or native reminders. Android WebView file downloads are unsupported.
 
 To rebuild, install frontend dependencies with npm ci in frontend. Use JDK 17, Android platform 37.0, build tools 37.0.0, zip and unzip. Set ANDROID_HOME and run `android-lite/build.sh` from smartbus-ai. This creates a local development key outside the repository. With Compose running and ADMIN_PASSWORD exported, run `BASE_URL=http://127.0.0.1:8080 LITE_APK=releases/SmartBus-Lite.apk python scripts/browser_test.py` to exercise the packaged HTML, JS and CSS in mobile-width Chromium. This does not exercise Android itself.
 
@@ -104,8 +104,10 @@ docker compose -f docker-compose.yml -f infrastructure/https.yml logs --tail 30 
 
 Caddy obtains and renews the public certificate and redirects HTTP to HTTPS. Keep the tls_data volume. With the project Python environment active, run `python scripts/check_https.py https://YOUR_HOSTNAME` from a separate network. Enter that same origin in the app after both checks pass. Do not enter localhost on a phone. The workspace smoke test used a local CA and loopback bindings, which are only suitable for local verification.
 
-### Lite 1.2 quick search
+### Lite 1.3 quick search and on-board GPS
 
-On a new installation the APK opens an offline sample search. Try Central to Marina, swap the stops, or search for 21G. Expand a result to see arrivals or save it on this device. The demo is isolated from live services. Its example times are static. Tap Connect live to enter a trusted server origin. The app remembers the selected server and reopens quick search on the next launch. Change server returns to configuration, including an offline demo option. Map, sign in & driver tools opens the full dashboard. Only the dashboard uses phone location.
+The default build opens an offline sample search. Try Central to Marina, swap the stops, or search for 21G. Sample times are static. A build with SMARTBUS_ORIGIN connects automatically and caches route names and stop order on the phone. Cached services have no live counts or ETAs.
+
+Tap My ride and start GPS to measure your own journey. Keep the screen visible. Save a named location at a stop to use as a destination later. The app shows a visual alert within 300 metres in a straight line. Poor GPS accuracy, long gaps and very short movements may reduce measured distance. Saved stop coordinates stay in app storage until removed. The app ends the measurement when hidden. This feature does not publish your location or locate other buses.
 
 Run `python scripts/quick_test.py` from smartbus-ai after building the APK. The test reads the packaged search assets into Chromium and exercises the demo and a test socket with synthetic data. The benchmark measures JavaScript filtering and DOM changes only. It excludes network latency, painting and Android startup.

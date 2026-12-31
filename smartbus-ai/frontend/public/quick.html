@@ -285,6 +285,49 @@
       [hidden] {
         display: none !important;
       }
+      #track {
+        background: #ffca49;
+        width: 100%;
+        border-radius: 12px;
+        color: #342400;
+      }
+      .meters {
+        margin: 22px 0;
+        background: #edf4ff;
+        padding: 16px;
+        border-radius: 14px;
+        text-align: center;
+        justify-content: space-around;
+      }
+      .meters strong {
+        font-size: 28px;
+        color: #124fae;
+      }
+      #ride p {
+        font-size: 14px;
+        color: #006f61;
+        line-height: 1.5;
+      }
+      #place,
+      #target {
+        border: 1px solid #bccde4;
+        border-radius: 10px;
+        padding: 12px;
+        margin-top: 14px;
+        width: 100%;
+        background: white;
+        color: #132c53;
+        font-size: 16px;
+      }
+      #savePlace {
+        color: #144eb1;
+      }
+      #forget {
+        color: #a13723;
+      }
+      button:disabled {
+        opacity: 0.5;
+      }
     </style>
   </head>
   <body>
@@ -301,14 +344,50 @@
               d="M11 4h8M6 24h5m8 0h5"
             /></svg
           >SmartBus</span
-        ><a href="/connect" id="connect">Connect live</a>
+        ><a href="#ride" id="rideLink">My ride</a>
       </nav>
       <div class="hero">
         <h1>Where are you going?</h1>
         <div id="status" role="status">Connecting…</div>
       </div>
     </header>
-    <main>
+    <main id="ride" hidden>
+      <section>
+        <strong>On-board GPS</strong>
+        <small
+          >Keep this screen open during your trip. Your position stays on this
+          phone.</small
+        >
+        <div class="row meters">
+          <div>
+            <strong id="distance">0.00</strong><small>km travelled</small>
+          </div>
+          <div><strong id="speed">—</strong><small>km/h</small></div>
+        </div>
+        <button id="track">Start my ride</button>
+        <p id="fix" role="status">Start GPS to measure your journey.</p>
+      </section>
+      <section>
+        <strong>My stops</strong>
+        <small
+          >Save your location while at a stop. On a future trip, choose it to
+          see the straight-line distance and a nearby alert.</small
+        >
+        <form id="pin">
+          <input
+            required
+            maxlength="45"
+            id="place"
+            placeholder="Stop name"
+            aria-label="Stop name"
+          /><button disabled id="savePlace">Save current location</button>
+        </form>
+        <select id="target" aria-label="Destination stop"></select>
+        <p role="status" id="remaining"></p>
+        <button id="forget" hidden>Remove stop</button>
+      </section>
+    </main>
+    <main id="search">
       <section>
         <div class="tabs">
           <button id="between" aria-pressed="true">Between stops</button

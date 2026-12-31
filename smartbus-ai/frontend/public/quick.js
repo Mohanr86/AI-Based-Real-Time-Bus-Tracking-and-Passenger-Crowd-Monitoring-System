@@ -121,7 +121,13 @@ function render() {
     );
     const time = node(
       "div",
-      b.online ? minutes(b.stops[board]) : b.trip ? "Offline" : "Off duty",
+      b.cached
+        ? "Saved route"
+        : b.online
+          ? minutes(b.stops[board])
+          : b.trip
+            ? "Offline"
+            : "Off duty",
       "eta",
     );
     time.append(node("small", "Stops ⌄"));
@@ -192,10 +198,11 @@ if (sample) {
     })),
   );
 } else {
-  el("connect").textContent = "Change server";
   const link = node("a", "Map, sign in & driver tools →");
   link.href = "/";
   el("foot").append(link);
+  let catalog = localStorage.getItem("routes") || "[]";
+  update(JSON.parse(catalog));
   let socket,
     last,
     delay = 1500;
@@ -218,15 +225,33 @@ if (sample) {
       el("status").textContent =
         "Connected · " + new Date().toLocaleTimeString();
       if (event.data === last) return;
-      update(JSON.parse(event.data));
+      const rows = JSON.parse(event.data);
+      update(rows);
+      // Keep route order only. Live positions, loads and arrival times expire.
+      const routes = rows.map(({ id, number, line, stops }) => ({
+        id,
+        number,
+        line,
+        stops: stops.map(({ name }) => ({ name })),
+        cached: true,
+      }));
+      const serialized = JSON.stringify(routes);
+      if (serialized !== catalog) {
+        catalog = serialized;
+        try {
+          localStorage.setItem("routes", catalog);
+        } catch {
+          /* storage full */
+        }
+      }
       last = event.data;
     };
     ws.onclose = () => {
       clearTimeout(watchdog);
       if (socket !== ws) return;
-      el("status").textContent = "Reconnecting · Check your server address";
+      el("status").textContent = "Offline · Retrying automatically";
       last = null;
-      update([]);
+      update(JSON.parse(catalog));
       timer = setTimeout(connect, delay);
       delay = Math.min(delay * 2, 15000);
     };
@@ -237,3 +262,142 @@ if (sample) {
   });
   connect();
 }
+
+// Foreground-only GPS. Never associate the rider's position with a fleet vehicle.
+const places = JSON.parse(localStorage.getItem("my-stops") || "[]");
+let watch = null,
+  previous,
+  point,
+  expiry,
+  travelled = 0;
+function metres(a, b) {
+  const rad = Math.PI / 180;
+  const h =
+    Math.sin(((a.latitude - b.latitude) * rad) / 2) ** 2 +
+    Math.cos(a.latitude * rad) *
+      Math.cos(b.latitude * rad) *
+      Math.sin(((a.longitude - b.longitude) * rad) / 2) ** 2;
+  return 12742000 * Math.asin(Math.sqrt(Math.min(1, h)));
+}
+function destination() {
+  const place = places[el("target").value];
+  el("forget").hidden = !place;
+  let text = "";
+  if (point && place) {
+    const d = metres(point, place);
+    text =
+      (d < 1000 ? Math.round(d) + " m" : (d / 1000).toFixed(1) + " km") +
+      " to " +
+      place.name;
+    if (d <= 300) text = "Stop nearby · " + text;
+  }
+  el("remaining").textContent = text;
+}
+function loadPlaces() {
+  el("target").replaceChildren(
+    new Option("Choose a destination", ""),
+    ...places.map((p, i) => new Option(p.name, i)),
+  );
+  destination();
+}
+loadPlaces();
+el("target").onchange = destination;
+el("pin").onsubmit = (e) => {
+  e.preventDefault();
+  const name = el("place").value.trim();
+  if (!point || !name) return;
+  const { latitude, longitude } = point;
+  places.push({ name, latitude, longitude });
+  localStorage.setItem("my-stops", JSON.stringify(places));
+  el("place").value = "";
+  loadPlaces();
+  el("target").value = places.length - 1;
+  destination();
+};
+el("forget").onclick = () => {
+  places.splice(Number(el("target").value), 1);
+  localStorage.setItem("my-stops", JSON.stringify(places));
+  loadPlaces();
+};
+function loseFix(message) {
+  clearTimeout(expiry);
+  previous = point = null;
+  el("speed").textContent = "—";
+  el("savePlace").disabled = true;
+  el("fix").textContent = message;
+  destination();
+}
+function endRide(message) {
+  if (watch !== null) navigator.geolocation.clearWatch(watch);
+  watch = null;
+  el("track").textContent = "Start my ride";
+  loseFix(message);
+}
+function position({ coords, timestamp }) {
+  if (watch === null) return;
+  if (coords.accuracy > 60 || Date.now() - timestamp > 30000) {
+    loseFix("Waiting for a more accurate GPS signal…");
+    return;
+  }
+  point = coords;
+  if (previous) {
+    const delta = metres(point, previous.coords);
+    const seconds = (timestamp - previous.timestamp) / 1000;
+    if (
+      seconds > 0 &&
+      delta > Math.max(8, coords.accuracy, previous.coords.accuracy)
+    ) {
+      if (seconds <= 60 && delta / seconds < 50) travelled += delta;
+      previous = null;
+    }
+  }
+  if (!previous) previous = { coords, timestamp };
+  el("distance").textContent = (travelled / 1000).toFixed(2);
+  el("speed").textContent =
+    coords.speed == null || coords.speed < 0
+      ? "—"
+      : Math.round(coords.speed * 3.6);
+  el("savePlace").disabled = false;
+  el("fix").textContent =
+    "GPS active · Accuracy ±" + Math.ceil(coords.accuracy) + " m";
+  destination();
+  clearTimeout(expiry);
+  expiry = setTimeout(() => loseFix("Waiting for a fresh GPS signal…"), 30000);
+}
+el("track").onclick = () => {
+  if (watch !== null) return endRide("Ride ended. Distance is approximate.");
+  if (!navigator.geolocation)
+    return loseFix("Location is unavailable on this device.");
+  travelled = 0;
+  el("distance").textContent = "0.00";
+  el("track").textContent = "End ride";
+  loseFix("Finding your position…");
+  watch = navigator.geolocation.watchPosition(
+    position,
+    (e) => {
+      if (e.code === 1)
+        endRide("Allow location in app settings to start a ride.");
+      else loseFix("Waiting for GPS. Try moving near a window.");
+    },
+    { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 },
+  );
+};
+function showPage() {
+  const riding = location.hash === "#ride";
+  el("ride").hidden = !riding;
+  el("search").hidden = riding;
+  el("rideLink").textContent = riding ? "Find buses" : "My ride";
+  el("rideLink").href = riding ? "#search" : "#ride";
+  document.querySelector("h1").textContent = riding
+    ? "My ride"
+    : "Where are you going?";
+  el("status").hidden = riding;
+  if (!riding && watch !== null) endRide("Ride ended.");
+  window.scrollTo(0, 0);
+}
+window.addEventListener("hashchange", showPage);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && watch !== null)
+    endRide("Ride stopped when the app was hidden.");
+});
+showPage();

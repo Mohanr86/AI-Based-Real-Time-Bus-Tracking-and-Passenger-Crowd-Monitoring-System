@@ -6,7 +6,7 @@
 
 ## Android test builds
 
-[Download SmartBus Lite 1.2](smartbus-ai/releases/SmartBus-Lite.apk) to try offline sample searches without server setup. [Search screen](smartbus-ai/docs/screenshots/quick.png) · [Stop timeline](smartbus-ai/docs/screenshots/stops.png)
+[Download SmartBus Lite 1.3](smartbus-ai/releases/SmartBus-Lite.apk) for [on-board GPS](smartbus-ai/docs/screenshots/ride.png) and offline sample searches without server setup. [Search screen](smartbus-ai/docs/screenshots/quick.png) · [Stop timeline](smartbus-ai/docs/screenshots/stops.png)
 
 [View SmartBus Lite screenshots](smartbus-ai/docs/screenshots/overview.png) · [HTTPS setup](smartbus-ai/docs/operations.md#public-https-deployment)
 
