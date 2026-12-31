@@ -210,7 +210,8 @@ public final class MainActivity extends Activity {
         title("MTC "+r.number);
         cityBack=back;
         button("Live route map",GOLD,INK,v->live("route",r.number,r.shape));
-        button("Arrival alert · Choose stop",BLUE,WHITE,v->chooseAlert(r));
+        button("Choose live bus",BLUE,WHITE,v->pickBus(r));
+        button("Arrival alert · Choose stop",WHITE,BLUE,v->chooseAlert(r,null));
         text("Select a reporting bus on the live map. Check its direction and GPS age. Positions may be estimated.",14,INK,false);
         text(r.ends(),18,INK,true);
         int n=r.stops.length;
@@ -234,24 +235,74 @@ public final class MainActivity extends Activity {
 
     private Intent pendingAlert;
 
-    private void chooseAlert(Chennai.Route route){
+    private void pickBus(Chennai.Route route){
+        int token=screen;
+        AlertDialog loading=new AlertDialog.Builder(this).setMessage("Finding live "+route.number+" buses…")
+            .setNegativeButton("Cancel",null).show();
+        new Thread(()->{
+            try{
+                String code=route.shape.substring(4);
+                java.util.List<Chennai.Stop> stops=MtcWatch.loadStops(code);
+                org.json.JSONObject feed=MtcWatch.fetch();
+                long now=System.currentTimeMillis()/1000;
+                java.util.List<MtcBus> buses=MtcBus.list(feed,code,now);
+                String[] rows=new String[buses.size()];
+                for(int i=0;i<rows.length;i++){
+                    MtcBus bus=buses.get(i);
+                    rows[i]=bus.id+" · "+bus.position(stops)+"\n"+bus.next(stops,now);
+                }
+                runOnUiThread(()->{
+                    if(isDestroyed() || isFinishing() || !loading.isShowing())return;
+                    loading.dismiss();
+                    if(screen!=token)return;
+                    AlertDialog.Builder picker=new AlertDialog.Builder(this).setTitle("Live buses · "+route.number)
+                        .setNeutralButton("Refresh",(d,w)->pickBus(route)).setNegativeButton("Close",null);
+                    if(rows.length==0)picker.setMessage("No fresh GPS reports for this direction. Try another route variant or refresh later.");
+                    else picker.setItems(rows,(d,i)->{
+                        String id=buses.get(i).id;
+                        new AlertDialog.Builder(this).setTitle("Follow "+route.number+" · "+id)
+                            .setMessage("Track this bus for up to 90 minutes, even with the app closed. Uses mobile data and battery. Replaces the current MTC watch. Tap the notification to open the live map.")
+                            .setPositiveButton("Follow bus",(dialog,w)->requestWatch(new Intent(this,MtcWatch.class)
+                                .putExtra("code",code).putExtra("vehicle",id).putExtra("label",route.number+" · "+id)))
+                            .setNeutralButton("Add stop alert",(dialog,w)->chooseAlert(route,id))
+                            .setNegativeButton("Cancel",null).show();
+                    });
+                    picker.show();
+                });
+            }catch(Exception e){
+                runOnUiThread(()->{
+                    if(!isDestroyed() && loading.isShowing()){
+                        loading.dismiss();
+                        notice("Live buses unavailable. Check internet and try again.");
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void requestWatch(Intent watch){
+        pendingAlert=watch;
+        if(Build.VERSION.SDK_INT>=33 && !allowed(Manifest.permission.POST_NOTIFICATIONS))
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},3);
+        else startAlert();
+    }
+
+    private void chooseAlert(Chennai.Route route,String vehicle){
         String[] items=new String[route.stops.length];
         for(int i=0;i<items.length;i++)items[i]=(i+1)+". "+route.stops[i].name;
         new AlertDialog.Builder(this).setTitle("Select your stop · "+route.number)
             .setItems(items,(dialog,index)->{
                 Chennai.Stop s=route.stops[index];
-                String label=route.number+" · "+s.name;
+                String label=route.number+" · "+(vehicle==null?s.name:vehicle+" · "+s.name);
                 new AlertDialog.Builder(this).setTitle(label)
-                    .setMessage("Alert me when the next bus toward "+route.stops[items.length-1].name+
+                    .setMessage("Alert me when "+(vehicle==null?"the next bus":vehicle)+" toward "+route.stops[items.length-1].name+
                         " is predicted within 5 minutes. Checks live data for up to 90 minutes, even after closing this screen. Uses mobile data and battery. Replaces any active MTC alert.")
                     .setNegativeButton("Cancel",null)
                     .setPositiveButton("Start alert",(d,w)->{
                         pendingAlert=new Intent(this,MtcWatch.class).putExtra("label",label)
                             .putExtra("code",route.shape.substring(4)).putExtra("index",index)
                             .putExtra("key",s.key).putExtra("lat",s.lat).putExtra("lon",s.lon);
-                        if(Build.VERSION.SDK_INT>=33 && !allowed(Manifest.permission.POST_NOTIFICATIONS))
-                            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},3);
-                        else startAlert();
+                        requestWatch(pendingAlert.putExtra("vehicle",vehicle));
                     }).show();
             }).setNegativeButton("Cancel",null).show();
     }

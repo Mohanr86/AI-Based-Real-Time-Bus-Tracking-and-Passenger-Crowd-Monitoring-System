@@ -29,7 +29,7 @@ final class MtcArrival {
         return best;
     }
 
-    private static boolean fresh(long time,long now){
+    static boolean fresh(long time,long now){
         return time>=now-180 && time<=now+30;
     }
 }

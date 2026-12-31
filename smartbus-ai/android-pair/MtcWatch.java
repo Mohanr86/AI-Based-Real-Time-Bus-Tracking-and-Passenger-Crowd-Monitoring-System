@@ -16,7 +16,7 @@ public final class MtcWatch extends Service {
     private final ScheduledExecutorService worker=Executors.newSingleThreadScheduledExecutor();
     private ScheduledFuture<?> job;
     private PowerManager.WakeLock wake;
-    private String label;
+    private String label,vehicle;
     private int generation;
     private long deadline;
     private NotificationManager manager;
@@ -29,6 +29,11 @@ public final class MtcWatch extends Service {
             .setStyle(new Notification.BigTextStyle().bigText(text)).setOngoing(!alert).setOnlyAlertOnce(!alert)
             .setAutoCancel(alert).setVisibility(Notification.VISIBILITY_PRIVATE)
             .setContentIntent(PendingIntent.getActivity(this,731,new Intent(this,MainActivity.class),flags));
+        if(vehicle!=null){
+            android.net.Uri uri=android.net.Uri.parse("https://maps.reclaim.city/mapsv2/").buildUpon()
+                .appendQueryParameter("bus",vehicle).build();
+            b.setContentIntent(PendingIntent.getActivity(this,732,new Intent(this,MtcMapActivity.class).setData(uri),flags));
+        }
         if(!alert)b.addAction(android.R.drawable.ic_delete,"Stop alert",PendingIntent.getService(
             this,731,new Intent(this,MtcWatch.class).setAction("STOP"),flags));
         else if(Build.VERSION.SDK_INT<26)b.setPriority(Notification.PRIORITY_HIGH).setDefaults(Notification.DEFAULT_ALL);
@@ -43,6 +48,7 @@ public final class MtcWatch extends Service {
         Journey.channels(this);
         manager=getSystemService(NotificationManager.class);
         label=intent.getStringExtra("label");
+        vehicle=intent.getStringExtra("vehicle");
         deadline=SystemClock.elapsedRealtime()+LIMIT;
         try {
             startForeground(STATUS,message(label,"Checking live arrivals…",false));
@@ -57,13 +63,43 @@ public final class MtcWatch extends Service {
         if(wake.isHeld())wake.release();
         wake.acquire(LIMIT);
         int token=++generation;
-        main.postDelayed(()->finishWatch("Watch expired","No arrival confirmed within 90 minutes."),LIMIT);
+        final String target=vehicle;
+        main.postDelayed(()->finishWatch("Watch expired","90-minute tracking period ended."),LIMIT);
         job=worker.scheduleWithFixedDelay(new Runnable(){
             int index=-1;
+            java.util.List<Chennai.Stop> stops;
+            boolean alerted;
+            long lastFix;
             public void run(){
                 try{
                     String code=intent.getStringExtra("code");
-                    if(index<0)index=resolve(code,intent);
+                    if(stops==null){
+                        stops=loadStops(code);
+                        index=resolve(stops,intent);
+                    }
+                    if(target!=null){
+                        JSONObject feed=fetch();
+                        long now=System.currentTimeMillis()/1000;
+                        for(MtcBus bus:MtcBus.list(feed,code,now)){
+                            if(!target.equals(bus.id) || bus.fix<lastFix)continue;
+                            lastFix=bus.fix;
+                            Long arrival=bus.times.get(index);
+                            String details=bus.next(stops,now)+"\n"+bus.position(stops)+" · GPS "+MtcBus.clock(bus.fix)+
+                                String.format(java.util.Locale.ROOT,"\n%.5f, %.5f",bus.lat,bus.lon);
+                            if(index>=0)details+="\n"+stops.get(index).name+" · "+
+                                (arrival==null?"ETA unavailable":MtcBus.clock(arrival).substring(0,5));
+                            String body=details;
+                            boolean ring=!alerted && arrival!=null && arrival-now<=MtcArrival.NEAR;
+                            alerted|=ring;
+                            post(token,()->{
+                                manager.notify(STATUS,message(label,body,false));
+                                if(ring)manager.notify(ALERT,message("MTC bus nearby",label+" · Within 5 min of "+stops.get(index).name,true));
+                            });
+                            return;
+                        }
+                        post(token,()->manager.notify(STATUS,message(label,"No fresh GPS for this bus on this route · retrying",false)));
+                        return;
+                    }
                     if(index<0){
                         post(token,()->finishWatch("Stop unavailable","Recheck your MTC route and direction."));
                         return;
@@ -103,13 +139,28 @@ public final class MtcWatch extends Service {
         c.setConnectTimeout(12000);
         c.setReadTimeout(20000);
         c.setInstanceFollowRedirects(false);
-        c.setRequestProperty("User-Agent","SmartBusLive/5.1 (org.smartbus.chennai.lite)");
+        c.setRequestProperty("User-Agent","SmartBusLive/5.2 (org.smartbus.chennai.lite)");
         if(c.getResponseCode()!=200){c.disconnect();throw new IOException("Map unavailable");}
         return new BufferedReader(new InputStreamReader(c.getInputStream(),"UTF-8"));
     }
 
     // Resolve against the provider's current stop order, which can change after APK release.
-    private static int resolve(String code,Intent selection) throws Exception {
+    private static int resolve(java.util.List<Chennai.Stop> stops,Intent selection){
+        int match=-1;
+        for(int i=0;i<stops.size();i++){
+            Chennai.Stop stop=stops.get(i);
+            if(stop.key.equals(selection.getStringExtra("key")) &&
+                DistanceCalculator.distance(stop.lat,stop.lon,selection.getDoubleExtra("lat",0),
+                    selection.getDoubleExtra("lon",0))<70){
+                if(i==selection.getIntExtra("index",-1))return i;
+                match=i;
+            }
+        }
+        return match;
+    }
+
+    static java.util.List<Chennai.Stop> loadStops(String code) throws Exception {
+        java.util.List<Chennai.Stop> stops=new java.util.ArrayList<>();
         try(JsonReader r=new JsonReader(open("data/route_stops.json"))){
             r.beginObject();
             while(r.hasNext()){
@@ -118,12 +169,11 @@ public final class MtcWatch extends Service {
                 while(r.hasNext()){
                     if(!"d".equals(r.nextName())){r.skipValue();continue;}
                     r.beginArray();
-                    if(!r.hasNext())return -1;
+                    if(!r.hasNext())return stops;
                     r.beginObject();
                     while(r.hasNext()){
                         if(!"s".equals(r.nextName())){r.skipValue();continue;}
                         r.beginArray();
-                        int match=-1;
                         for(int i=0;r.hasNext();i++){
                             r.beginArray();
                             r.skipValue();
@@ -131,24 +181,19 @@ public final class MtcWatch extends Service {
                             double lat=r.nextDouble(), lon=r.nextDouble();
                             while(r.hasNext())r.skipValue();
                             r.endArray();
-                            if(Chennai.key(name).equals(selection.getStringExtra("key")) &&
-                                DistanceCalculator.distance(lat,lon,selection.getDoubleExtra("lat",0),
-                                    selection.getDoubleExtra("lon",0))<70){
-                                if(i==selection.getIntExtra("index",-1))return i;
-                                match=i;
-                            }
+                            stops.add(new Chennai.Stop(new String[]{"","",name,Double.toString(lat),Double.toString(lon)}));
                         }
-                        return match;
+                        return stops;
                     }
-                    return -1;
+                    return stops;
                 }
-                return -1;
+                return stops;
             }
-            return -1;
+            return stops;
         }
     }
 
-    private static JSONObject fetch() throws Exception {
+    static JSONObject fetch() throws Exception {
         try(Reader r=open("live/vehicles.json?t="+System.currentTimeMillis()/10000)){
             StringBuilder data=new StringBuilder();
             char[] buf=new char[8192];
