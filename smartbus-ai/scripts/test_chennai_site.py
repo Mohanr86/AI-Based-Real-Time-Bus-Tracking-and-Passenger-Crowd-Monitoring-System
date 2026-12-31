@@ -8,7 +8,7 @@ with sync_playwright() as p:
     errors=[]
     page.on("pageerror",lambda e:errors.append(str(e)[:100]))
     try:
-        response=page.goto("https://mtc.reclaimchennai.city/?route=21G",wait_until="domcontentloaded",timeout=50000)
+        response=page.goto("https://maps.reclaim.city/mapsv2/?route=21G",wait_until="domcontentloaded",timeout=50000)
         print("::notice::Map host %s HTTP %s"%(urlparse(page.url).hostname,response.status))
         page.wait_for_timeout(24000)
         body=page.locator("body").inner_text()
