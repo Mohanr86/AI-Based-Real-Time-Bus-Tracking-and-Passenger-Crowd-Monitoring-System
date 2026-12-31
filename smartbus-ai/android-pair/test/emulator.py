@@ -5,7 +5,6 @@ import subprocess
 import xml.etree.ElementTree as ET
 import re
 import sys
-import os
 
 
 def adb(*args):
@@ -20,6 +19,13 @@ def find(pattern):
     for _ in range(9):
         shell("uiautomator", "dump", "/sdcard/window.xml")
         root = ET.fromstring(shell("cat", "/sdcard/window.xml"))
+        # An overloaded emulator sometimes displays the stock launcher ANR over the test.
+        if any(
+            "Quickstep isn't responding" in n.get("text", "") for n in root.iter("node")
+        ):
+            click(root.find(".//node[@text='Wait']"))
+            time.sleep(1)
+            continue
         for node in root.iter("node"):
             if re.search(pattern, node.get("text", "")) or re.search(
                 pattern, node.get("content-desc", "")
@@ -36,7 +42,10 @@ def find(pattern):
 
 
 def tap(pattern):
-    item = find(pattern)
+    click(find(pattern))
+
+
+def click(item):
     x, y, endx, endy = map(int, re.findall(r"\d+", item.get("bounds")))
     shell("input", "tap", str((x + endx) // 2), str((y + endy) // 2))
 
