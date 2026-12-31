@@ -1,0 +1,14 @@
+name: Two-phone relay check
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v6
+      - working-directory: smartbus-ai/android-pair
+        run: |
+          javac -d "$RUNNER_TEMP" Trip.java Relay.java test/PairTest.java
+          java -ea -cp "$RUNNER_TEMP" org.smartbus.chennai.lite.PairTest
