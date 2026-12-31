@@ -21,11 +21,22 @@ public final class MainActivity extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private LinearLayout body;
     private TextView state, detail, coordinates;
-    private EditText entry;
+    private EditText number,from,via,to;
+    private LinearLayout results;
+    private TextView feedback;
+    private String[] query;
+    private Discovery scan;
+    private static final class Listing {
+        final Trip trip;
+        final byte[] raw;
+        Listing(Trip t,byte[] raw) {this.trip=t;this.raw=raw;}
+    }
+    private Listing selected;
+    private final java.util.Map<String,Listing> listings=new java.util.LinkedHashMap<>();
     private Button map;
     private Journey shown;
     private boolean driver, requesting;
-    private String code;
+
     private int dp(int n) { return Math.round(n*getResources().getDisplayMetrics().density); }
 
     @Override public void onCreate(Bundle state) {
@@ -89,47 +100,163 @@ public final class MainActivity extends Activity {
         TextView hero=text(heading,26,WHITE,true);
         background(hero,NAVY);
     }
+    private EditText field(String hint) {
+        EditText input=new EditText(this);
+        input.setHint(hint);
+        input.setContentDescription(hint);
+        input.setSingleLine(true);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        input.setTextSize(16);
+        input.setTextColor(INK);
+        input.setHintTextColor(0xff546985);
+        background(input,WHITE);
+        add(input,8);
+        return input;
+    }
     private void home() {
         shown=null;
         requesting=false;
+        driver=false;
         title("Where’s my bus?");
-        text("Two phones. One private trip.",19,INK,true);
-        text("Start on the driver’s phone, then share the trip code privately with the waiting passenger.",16,INK,false);
-        button("Driver   ·   Start a trip",GOLD,INK,v->setup(true));
-        button("Passenger   ·   Follow a bus",BLUE,WHITE,v->setup(false));
-        text("GPS + internet required",16,GREEN,true);
-        text("No account or address needed. Use a different code for each trip. Tracking stops after two hours or when you tap Stop.",14,INK,false);
+        button("Driver   ·   Start a trip",BLUE,WHITE,v->driverSetup());
+        text("Bus number or two stops",17,INK,true);
+        number=field("Bus number");
+        from=field("From stop");
+        to=field("To stop");
+        button("Find buses",GOLD,INK,v->search());
+        button("Swap stops",WHITE,BLUE,v->{
+            String value=from.getText().toString();
+            from.setText(to.getText()); to.setText(value);
+        });
+        text("Search participating drivers in service now. Routes are self-reported. Check the bus before boarding.",14,INK,false);
     }
-    private void setup(boolean sharing) {
-        driver=sharing;
-        title(driver?"Share my bus":"Follow my bus");
-        if (driver) {
-            code=Trip.generate();
-            text("Start while safely parked. Your phone will share its current GPS position and speed until you stop the trip, even with the screen locked.",16,INK,false);
-            text("A private code will appear after you start. Anyone with it can read or send locations for this trip.",15,INK,true);
-        } else {
-            text("Enter the driver’s trip code",17,INK,true);
-            entry=new EditText(this);
-            entry.setHint("Paste private trip code");
-            entry.setSingleLine(true);
-            entry.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-            entry.setTextColor(INK);
-            entry.setHintTextColor(0xff62718a);
-            background(entry,WHITE);
-            add(entry,12);
-            text("Stand at your boarding stop. Your first GPS fix pins it on this phone only. You’ll receive alerts when the bus is within 1 km and 150 m, even with the app in the background.",15,INK,false);
-        }
-        text("GPS messages are encrypted before passing through EMQX’s public test broker. The broker sees network metadata. Service may be interrupted.",14,INK,false);
-        button(driver?"Start sharing GPS":"Pin my stop & notify me",GOLD,INK,v->begin());
+    private void driverSetup() {
+        driver=true;
+        title("Start a public trip");
+        number=field("Bus number");
+        from=field("From stop");
+        via=field("Via stops, comma separated (optional)");
+        to=field("To stop");
+        text("Public GPS sharing",17,INK,true);
+        text("Anyone can see your route, exact position and speed via EMQX’s public test relay, even when this phone is locked. Share only on duty with permission. Stop at the end of the route. Two-hour limit.",14,INK,false);
+        button("Share GPS publicly",GOLD,INK,v->begin());
         button("Back",WHITE,BLUE,v->home());
+    }
+    private void search() {
+        String bus=number.getText().toString().trim(), a=from.getText().toString().trim(), b=to.getText().toString().trim();
+        if (bus.isEmpty() && (a.isEmpty() || b.isEmpty())) {
+            notice("Enter a bus number or both stops"); return;
+        }
+        getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(number.getWindowToken(),0);
+        query=new String[]{bus,a,b};
+        title(bus.isEmpty()?a+" → "+b:"Bus "+bus);
+        button("Change search",WHITE,BLUE,v->{closeSearch();home();});
+        text("Live buses   ·   Driver-reported",17,INK,true);
+        feedback=text("Looking for active trips…",14,GREEN,false);
+        results=new LinearLayout(this);
+        results.setOrientation(LinearLayout.VERTICAL);
+        add(results,8);
+        openSearch();
+    }
+    private void openSearch() {
+        if (query==null || scan!=null) return;
+        listings.clear();
+        results.removeAllViews();
+        scan=new Discovery();
+        scan.start();
+    }
+    private void closeSearch() {
+        query=null;
+        pauseSearch();
+    }
+    private void pauseSearch() {
+        Discovery current=scan;
+        scan=null;
+        if(current!=null) current.cancel();
+    }
+    private final class Discovery extends Thread {
+        volatile boolean cancelled;
+        volatile Relay relay;
+        volatile String status="Connecting…";
+        void cancel() {
+            cancelled=true;
+            interrupt();
+            Relay current=relay;
+            if(current!=null) new Thread(()->{try{current.close();}catch(java.io.IOException ignored){}}).start();
+        }
+        @Override public void run() {
+            while(!cancelled) {
+                try(Relay r=new Relay(Trip.DIRECTORY)) {
+                    relay=r;
+                    if(cancelled) return;
+                    r.open(Relay.HOST,8883,true);
+                    status="Listening · No matching live buses yet";
+                    while(!cancelled) {
+                        byte[] data=r.poll();
+                        if(data==null) continue;
+                        Trip t=Trip.read(data,System.currentTimeMillis());
+                        if(t!=null) handler.post(()->{
+                            if(scan!=this || query==null || !t.matches(query[0],query[1],query[2])) return;
+                            Listing old=listings.get(t.topic);
+                            if(old!=null && old.trip.announced>=t.announced) return;
+                            if(old==null && listings.size()>=100) return;
+                            listings.put(t.topic,new Listing(t,data));
+                            if(old==null) showResults();
+                        });
+                    }
+                } catch(java.io.IOException offline) {
+                    status="Connection lost · Retrying";
+                    try {Thread.sleep(4000);} catch(InterruptedException end){return;}
+                }
+            }
+        }
+    }
+    private void showResults() {
+        results.removeAllViews();
+        for(Listing entry:listings.values()) {
+            Trip t=entry.trip;
+            Button select=new Button(this);
+            select.setText(t.number+"   ·   Live   ·   "+t.shortId()+"\n"+t.route()+"\nTrack bus →");
+            select.setGravity(Gravity.START);
+            select.setAllCaps(false);
+            select.setTextColor(INK);
+            select.setTextSize(16);
+            background(select,WHITE);
+            select.setOnClickListener(v->{
+                Listing current=listings.get(t.topic);
+                if(current==null || System.currentTimeMillis()-current.trip.announced>25000) {
+                    notice("Trip no longer live"); return;
+                }
+                selected=current;
+                closeSearch();
+                title("Follow "+t.number);
+                text(t.route(),18,INK,true);
+                text("Vehicle "+t.shortId()+" · Check this label on the driver’s screen if several buses share a number.",14,INK,false);
+                text("Stand at your boarding stop. Your first GPS fix pins the alert point on this phone. Receive notifications within 1 km and 150 m, including in the background.",16,INK,false);
+                button("Pin my stop & notify me",GOLD,INK,w->begin());
+                button("Back to results",WHITE,BLUE,w->search());
+            });
+            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);
+            p.topMargin=dp(10);
+            results.addView(select,p);
+        }
     }
     private boolean allowed(String name) {return checkSelfPermission(name)==PackageManager.PERMISSION_GRANTED;}
     private void notice(String msg) {Toast.makeText(this,msg,Toast.LENGTH_LONG).show();}
     private void begin() {
         if (requesting || Journey.active!=null) return;
-        if (!driver) {
-            code=Trip.normalize(entry.getText().toString());
-            if (!Trip.valid(code)) {entry.setError("Enter the full 24-character trip code");return;}
+        Intent i=new Intent(this,Journey.class).putExtra("driver",driver);
+        if(driver) {
+            try {
+                String line=Trip.label(number.getText().toString(),16);
+                String[] stops=Trip.parseStops(from.getText().toString(),via.getText().toString(),to.getText().toString());
+                i.putExtra("number",line).putExtra("stops",stops);
+            } catch(IllegalArgumentException bad) {notice("Enter a bus number and 2–16 valid stops in order");return;}
+        } else {
+            if (System.currentTimeMillis()-selected.trip.announced>25000) {
+                notice("Refresh the trip before following");search();return;
+            }
+            i.putExtra("listing",selected.raw);
         }
         if (!allowed(Manifest.permission.ACCESS_FINE_LOCATION)) {
             requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION,Manifest.permission.ACCESS_FINE_LOCATION},1);
@@ -151,7 +278,7 @@ public final class MainActivity extends Activity {
             return;
         }
         requesting=true;
-        Intent i=new Intent(this,Journey.class).putExtra("driver",driver).putExtra("code",code);
+
         try {
             if (Build.VERSION.SDK_INT>=26) startForegroundService(i);
             else startService(i);
@@ -175,16 +302,8 @@ public final class MainActivity extends Activity {
         title(trip.driver?"Driver  /  On duty":"My boarding stop");
         state=text("",22,GREEN,true);
         background(state,WHITE);
-        if (trip.driver) {
-            text("PRIVATE TRIP CODE",13,BLUE,true);
-            TextView key=text(trip.code.replaceAll("(.{4})(?!$)", "$1 "),18,INK,true);
-            key.setTypeface(Typeface.MONOSPACE,Typeface.BOLD);
-            key.setTextIsSelectable(true);
-            button("Share trip code privately",GOLD,INK,v->{
-                Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,trip.code);
-                startActivity(Intent.createChooser(send,"Send to your passenger"));
-            });
-        }
+        text(trip.room.number+"   ·   Vehicle "+trip.room.shortId(),18,INK,true);
+        text(trip.room.route(),16,INK,false);
         detail=text("",16,INK,false);
         coordinates=text("",14,INK,false);
         if (!trip.driver) {
@@ -203,6 +322,10 @@ public final class MainActivity extends Activity {
     }
     private final Runnable refresh=new Runnable() {
         public void run() {
+            if(scan!=null) {
+                if(listings.values().removeIf(v->System.currentTimeMillis()-v.trip.announced>25000)) showResults();
+                feedback.setText(listings.isEmpty()?scan.status:listings.size()+" matching · Select a bus below");
+            }
             Journey trip=Journey.active;
             if (trip!=shown) {
                 if (trip==null) home(); else tracking(trip);
@@ -215,15 +338,15 @@ public final class MainActivity extends Activity {
                 if (!trip.driver) map.setEnabled(fresh);
                 String accuracy=local==null?"Finding GPS outdoors…":String.format(Locale.US,"%s · ±%.0f m",trip.driver?"Phone GPS":"Stop pinned",local.getAccuracy());
                 detail.setText(trip.link+"  ·  "+accuracy);
-                if (trip.driver) coordinates.setText("Only share your code with trusted passengers. Keep mobile data and location on.");
+                if (trip.driver) coordinates.setText("Your GPS is public while sharing. Stop sharing when off duty.");
                 else if (fresh) coordinates.setText(String.format(Locale.US,"%s  ·  %d s ago\nBus GPS   %.5f, %.5f   ±%.0f m",
                     bus.speed<0?"Speed unknown":bus.speed==0?"Stopped":Math.round(bus.speed*3.6)+" km/h",
                     Math.max(0,(System.currentTimeMillis()-bus.time)/1000),bus.lat,bus.lon,bus.accuracy));
-                else coordinates.setText("Check the code and ask the driver to keep sharing. No recent bus position.");
+                else coordinates.setText("No recent bus position. If the trip ended, stop following and search again.");
             }
             handler.postDelayed(this,1000);
         }
     };
-    @Override protected void onResume() {super.onResume();handler.post(refresh);}
-    @Override protected void onPause() {handler.removeCallbacks(refresh);super.onPause();}
+    @Override protected void onResume() {super.onResume();openSearch();handler.post(refresh);}
+    @Override protected void onPause() {pauseSearch();handler.removeCallbacks(refresh);super.onPause();}
 }

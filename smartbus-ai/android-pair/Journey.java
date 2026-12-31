@@ -11,7 +11,7 @@ public class Journey extends Service implements LocationListener {
     static Journey active;
     static final String ALERTS = "arrival-v1", TRACK = "tracking-v1";
     static final long LIMIT = 2 * 60 * 60 * 1000L;
-    String code;
+    Trip room;
     boolean driver;
     volatile String link = "Connecting…";
     volatile Location local;
@@ -59,9 +59,13 @@ public class Journey extends Service implements LocationListener {
             return START_NOT_STICKY;
         }
         if (active != null) return START_NOT_STICKY;
-        code = intent.getStringExtra("code");
+
         driver = intent.getBooleanExtra("driver",false);
-        if (code == null || !Trip.valid(code)) { stopSelf(); return START_NOT_STICKY; }
+        try {
+            room=driver ? Trip.create(intent.getStringExtra("number"),intent.getStringArrayExtra("stops")) :
+                Trip.read(intent.getByteArrayExtra("listing"),System.currentTimeMillis());
+        } catch(Exception invalid) {room=null;}
+        if(room==null){stopSelf();return START_NOT_STICKY;}
         channels(this);
         startForeground(10, make("SmartBus", "Starting GPS…", false));
         active = this;
@@ -91,7 +95,7 @@ public class Journey extends Service implements LocationListener {
 
     private void runRelay() {
         try {
-            Trip room = new Trip(code);
+
             int retry = 2;
             while (!stopped) {
                 try (Relay relay = new Relay(room.topic)) {
@@ -101,7 +105,7 @@ public class Journey extends Service implements LocationListener {
                     relay.open(Relay.HOST,8883,!driver);
                     link = "Connected";
                     retry = 2;
-                    long previous = 0;
+                    long previous = 0, listed = 0;
                     while (!stopped) {
                         Location fix = local;
                         if (driver && fix != null && fix.getTime()!=previous &&
@@ -110,6 +114,11 @@ public class Journey extends Service implements LocationListener {
                                 fix.hasSpeed()?fix.getSpeed():-1,fix.getAccuracy()));
                             previous = fix.getTime();
                             lastPublish = previous;
+                        }
+                        long now = System.currentTimeMillis();
+                        if (driver && now-lastPublish<20000 && now-listed>=5000 && !stopped) {
+                            relay.publish(Trip.DIRECTORY, room.advertise(now));
+                            listed=now;
                         }
                         byte[] packet = relay.poll();
                         if (!driver && packet!=null) {
@@ -153,7 +162,7 @@ public class Journey extends Service implements LocationListener {
             NotificationManager n = getSystemService(NotificationManager.class);
             String state = status();
             if (!state.equals(lastStatus)) {
-                n.notify(10,make(driver?"SmartBus · Driver sharing":"SmartBus · Watching bus",state,false));
+                n.notify(10,make(driver?"SmartBus · Sharing publicly":"SmartBus · Watching bus",state,false));
                 lastStatus=state;
             }
             Trip.Fix fix = remote;

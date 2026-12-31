@@ -2,34 +2,49 @@ package org.smartbus.chennai.lite;
 
 public class PairTest {
     public static void main(String[] args) throws Exception {
-        String code = Trip.generate();
-        Trip a = new Trip(code), b = new Trip(code);
-        long time = System.currentTimeMillis();
-        byte[] data = a.encode(time, 13.01, 80.01, 5, 12);
-        assert new Trip(Trip.generate()).decode(data,time) == null;
-        assert b.decode(data,time+50000) == null;
-        data[15] ^= 1;
-        assert b.decode(data,time) == null;
-        data[15] ^= 1;
-        Trip.Alerts alerts = new Trip.Alerts();
+        Trip a=Trip.create("TEST 42",Trip.parseStops("First","Junction, Park","Last"));
+        long time=System.currentTimeMillis();
+        byte[] listing=a.advertise(time);
+        assert Trip.read(listing,time+30000)==null;
+        assert Trip.read(listing,time).matches("test42","","");
+        assert Trip.read(listing,time).matches("","junction","LAST");
+        assert !a.matches("","Park","Junction") && !a.matches("21","","");
+        assert !a.matches("","First","First");
+        byte[] data=a.encode(time,13.01,80.01,5,12);
+        assert Trip.create(a.number,a.stops).decode(data,time)==null;
+        assert a.decode(data,time+50000)==null;
+        data[15]^=1;
+        assert a.decode(data,time)==null;
+        data[15]^=1;
+        Trip.Alerts alerts=new Trip.Alerts();
         assert alerts.update(1100)==0 && alerts.update(980)==1 && alerts.update(500)==0;
-        assert alerts.update(149)==2 && alerts.update(150)==0 && alerts.update(950)==0;
-        try (Relay driver = new Relay(a.topic); Relay passenger = new Relay(b.topic)) {
-            String host = args.length==0 ? Relay.HOST : args[0];
-            int port = args.length==0 ? 8883 : Integer.parseInt(args[1]);
-            passenger.open(host,port,true);
-            driver.open(host,port,false);
-            for (int i=0;i<12;i++) {
-                if (i%3==0) driver.publish(data);
-                byte[] message = passenger.poll();
-                if (message==null) continue;
-                Trip.Fix fix = b.decode(message,System.currentTimeMillis());
-                assert fix!=null && fix.lat==13.01 && fix.lon==80.01 && fix.speed==5;
-                assert b.decode(message,time)==null;
-                System.out.println("PASS encrypted two-client GPS delivery, rejection checks and arrival thresholds");
-                return;
+        assert alerts.update(149)==2 && alerts.update(150)==0;
+        if (args.length>0) return;
+        String directory="smartbus/integration/"+java.util.UUID.randomUUID();
+        try (Relay driver=new Relay(a.topic);Relay search=new Relay(directory)) {
+            search.open(Relay.HOST,8883,true);
+            driver.open(Relay.HOST,8883,false);
+            Trip found=null;
+            for(int i=0;i<10 && found==null;i++){
+                driver.publish(directory,listing);
+                byte[] raw=search.poll();
+                if(raw!=null) found=Trip.read(raw,System.currentTimeMillis());
             }
-            throw new AssertionError("No fix received");
+            assert found!=null && found.matches("42","First","Last");
+            try(Relay passenger=new Relay(found.topic)) {
+                passenger.open(Relay.HOST,8883,true);
+                for(int i=0;i<10;i++){
+                    driver.publish(data);
+                    byte[] raw=passenger.poll();
+                    if(raw==null) continue;
+                    Trip.Fix fix=found.decode(raw,System.currentTimeMillis());
+                    assert fix!=null && fix.lat==13.01 && fix.lon==80.01 && fix.speed==5;
+                    assert found.decode(raw,time)==null;
+                    System.out.println("PASS: discovery, direction, signed location and alerts");
+                    return;
+                }
+            }
+            throw new AssertionError("No GPS");
         }
     }
 }

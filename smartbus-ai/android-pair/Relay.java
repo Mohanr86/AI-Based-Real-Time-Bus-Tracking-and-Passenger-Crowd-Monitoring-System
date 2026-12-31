@@ -61,10 +61,12 @@ final class Relay implements Closeable {
         out.flush();
     }
 
-    void publish(byte[] payload) throws IOException {
+    void publish(byte[] payload) throws IOException { publish(topic,payload); }
+
+    void publish(String destination, byte[] payload) throws IOException {
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
         DataOutputStream data = new DataOutputStream(buffer);
-        data.writeUTF(topic);
+        data.writeUTF(destination);
         data.write(payload);
         send(0x30, buffer.toByteArray());
     }
@@ -87,8 +89,8 @@ final class Relay implements Closeable {
         lastRead = System.nanoTime();
         if (type != 0x30) return null;
         DataInputStream body = new DataInputStream(new ByteArrayInputStream(packet));
-        if (!topic.equals(body.readUTF()) || body.available() != 60) return null;
-        byte[] result = new byte[60];
+        if (!topic.equals(body.readUTF()) || body.available() == 0) return null;
+        byte[] result = new byte[body.available()];
         body.readFully(result);
         return result;
     }

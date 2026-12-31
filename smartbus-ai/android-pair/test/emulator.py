@@ -20,7 +20,7 @@ def find(pattern):
         shell("uiautomator", "dump", "/sdcard/window.xml")
         root = ET.fromstring(shell("cat", "/sdcard/window.xml"))
         for node in root.iter("node"):
-            if re.search(pattern, node.get("text", "")):
+            if re.search(pattern, node.get("text", "")) or re.search(pattern,node.get("content-desc","")):
                 return node
         time.sleep(0.5)
     raise AssertionError("Missing UI element " + pattern)
@@ -54,16 +54,37 @@ try:
     adb("install","-g","/tmp/passenger.apk")
     shell("cmd","location","set-location-enabled","true")
     launch(driver)
+    def fill(label,value):
+        tap("^"+label)
+        shell("input","text",value)
+        time.sleep(.4)
+        if "mInputShown=true" in shell("dumpsys","input_method"):
+            shell("input","keyevent","4")
+
     tap("Driver.*Start")
-    tap("Start sharing GPS")
-    code = find(r"^[A-Z2-9]{4}( [A-Z2-9]{4}){5}$").get("text").replace(" ","")
+    fill("Bus number","21G")
+    fill("From stop","Central")
+    fill("Via stops","Museum")
+    fill("To stop","Marina")
+    tap("Share GPS publicly")
+    time.sleep(1)
     adb("emu","geo","fix","80.0000","13.0000")
     note("GPS sharing active")
     launch(rider)
-    tap("Passenger.*Follow")
-    tap("Paste private")
-    shell("input","text",code)
+    fill("Bus number","21G")
+    tap("Find buses")
+    find("Track bus")
+    tap("Change search")
+    tap("21G")
+    shell("input","keyevent","KEYCODE_MOVE_END")
+    for _ in range(3):
+        shell("input","keyevent","KEYCODE_DEL")
     shell("input","keyevent","4")
+    fill("From stop","Museum")
+    fill("To stop","Marina")
+    tap("Find buses")
+    find("Museum → Marina")
+    tap("Track bus")
     tap("Pin my stop")
     adb("emu","geo","fix","80.0000","13.0000")
     shell("input","keyevent","3")

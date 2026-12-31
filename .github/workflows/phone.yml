@@ -17,6 +17,8 @@ jobs:
       - name: Build isolated passenger copy
         working-directory: smartbus-ai
         run: |
+          sed -i "s|smartbus/chennai/v3/running|smartbus/integration/$GITHUB_RUN_ID|" android-pair/Trip.java
+          android-pair/build.sh
           cp -r android-pair /tmp/pair-client
           sed -i 's/package="org.smartbus.chennai.lite"/package="org.smartbus.chennai.passenger"/' /tmp/pair-client/AndroidManifest.xml
           sed -i 's|apk=../releases/SmartBus-Pair.apk|apk=/tmp/passenger.apk|' /tmp/pair-client/build.sh
