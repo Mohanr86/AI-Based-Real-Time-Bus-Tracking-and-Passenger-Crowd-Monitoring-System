@@ -15,7 +15,7 @@ def shell(*args):
     return adb("shell", *args)
 
 
-def find(pattern):
+def find(pattern, retry=None):
     for _ in range(9):
         shell("uiautomator", "dump", "/sdcard/window.xml")
         root = ET.fromstring(shell("cat", "/sdcard/window.xml"))
@@ -31,6 +31,11 @@ def find(pattern):
                 pattern, node.get("content-desc", "")
             ):
                 return node
+        if retry:
+            for node in root.iter("node"):
+                if re.search(retry, node.get("text","")):
+                    click(node)
+                    break
         time.sleep(0.5)
     items = [
         (n.get("package"), n.get("text", "")[:60], n.get("content-desc", ""))
@@ -83,12 +88,12 @@ try:
         if "mInputShown=true" in shell("dumpsys", "input_method"):
             shell("input", "keyevent", "4")
 
-    tap("(?i)driver.*start")
+    find("Start a public trip",retry="Driver.*Start")
     fill("Bus number", "21G")
     fill("From stop", "Central")
     fill("Via stops", "Museum")
     fill("To stop", "Marina")
-    tap("Share GPS publicly")
+    find("Driver  /  On duty",retry="Share GPS publicly")
     time.sleep(1)
     adb("emu", "geo", "fix", "80.0000", "13.0000")
     note("GPS sharing active")
@@ -102,18 +107,17 @@ try:
     threading.Thread(target=drive, daemon=True).start()
     launch(rider)
     fill("Bus number", "21G")
-    tap("Find buses")
+    find("Live buses",retry="Find buses")
     find("Track bus")
-    tap("Change search")
-    find("^21G$")
+    find("^21G$",retry="Change search")
     shell("am", "force-stop", rider)
     launch(rider)
     fill("From stop", "Museum")
     fill("To stop", "Marina")
-    tap("Find buses")
+    find("Live buses",retry="Find buses")
     find("Museum → Marina")
-    tap("Track bus")
-    tap("Pin my stop")
+    find("Follow 21G",retry="Track bus")
+    find("My boarding stop",retry="Pin my stop")
     adb("emu", "geo", "fix", "80.0000", "13.0000")
     shell("input", "keyevent", "3")
     note("Bus nearby")
