@@ -7,9 +7,10 @@ import java.security.spec.*;
 
 // Public routes are self-reported. A per-trip key binds later fixes to a selected listing.
 final class Trip {
-    static final String DIRECTORY = "smartbus/chennai/v3/running";
+    static final String DIRECTORY = "smartbus/chennai/v4/running";
     final String number, topic;
     final String[] stops;
+    final double[] pins;
     final long announced;
     final PublicKey identity;
     private final PrivateKey signer;
@@ -31,21 +32,27 @@ final class Trip {
         if (names[0].equalsIgnoreCase(names[names.length-1])) throw new IllegalArgumentException();
         return names;
     }
-    static Trip create(String number, String[] stops) throws GeneralSecurityException {
+    static Trip create(String number, String[] stops, double[] pins) throws GeneralSecurityException {
         KeyPairGenerator km = KeyPairGenerator.getInstance("EC");
         km.initialize(new ECGenParameterSpec("secp256r1"));
         KeyPair pair=km.generateKeyPair();
-        return new Trip(number,stops,System.currentTimeMillis(),pair.getPublic(),pair.getPrivate());
+        return new Trip(number,stops,pins,System.currentTimeMillis(),pair.getPublic(),pair.getPrivate());
     }
-    private Trip(String number,String[] stops,long time,PublicKey id,PrivateKey privateKey) throws GeneralSecurityException {
+    private Trip(String number,String[] stops,double[] pins,long time,PublicKey id,PrivateKey privateKey) throws GeneralSecurityException {
         this.number=label(number,16);
         this.stops=stops.clone();
         if (stops.length<2 || stops.length>16) throw new IllegalArgumentException();
         for (int i=0;i<stops.length;i++) this.stops[i]=label(stops[i],36);
+        if(pins.length!=2*stops.length) throw new IllegalArgumentException();
+        this.pins=pins.clone();
+        for(int i=0;i<pins.length;i+=2) {
+            if(!(Math.abs(pins[i])<=85 && Math.abs(pins[i+1])<=180)) throw new IllegalArgumentException();
+            if(i>0 && pins[i]==pins[i-2] && pins[i+1]==pins[i-1]) throw new IllegalArgumentException();
+        }
         identity=id;
         signer=privateKey;
         announced=time;
-        StringBuilder name=new StringBuilder("smartbus/chennai/v3/gps/");
+        StringBuilder name=new StringBuilder("smartbus/chennai/v4/gps/");
         for (byte v: MessageDigest.getInstance("SHA-256").digest(identity.getEncoded()))
             name.append(String.format(Locale.ROOT,"%02x",v&255));
         topic=name.toString();
@@ -84,6 +91,7 @@ final class Trip {
         out.writeShort(id.length); out.write(id);
         out.writeUTF(number); out.writeByte(stops.length);
         for (String stop:stops) out.writeUTF(stop);
+        for(double coord:pins) out.writeInt((int)Math.round(coord*1000000));
         return sign(buf);
     }
     static Trip read(byte[] raw, long now) {
@@ -100,8 +108,10 @@ final class Trip {
             if(count<2 || count>16) return null;
             String[] stops=new String[count];
             for (int i=0;i<count;i++) stops[i]=in.readUTF();
+            double[] pins=new double[count*2];
+            for(int i=0;i<pins.length;i++) pins[i]=in.readInt()/1000000.0;
             if(!check(raw,in,key)) return null;
-            return new Trip(number,stops,time,key,null);
+            return new Trip(number,stops,pins,time,key,null);
         } catch (IOException | GeneralSecurityException | RuntimeException invalid) { return null; }
     }
     byte[] encode(long time,double lat,double lon,float speed,float accuracy) throws GeneralSecurityException,IOException {

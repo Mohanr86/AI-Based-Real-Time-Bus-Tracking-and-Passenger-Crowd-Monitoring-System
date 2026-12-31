@@ -62,7 +62,7 @@ public class Journey extends Service implements LocationListener {
 
         driver = intent.getBooleanExtra("driver",false);
         try {
-            room=driver ? Trip.create(intent.getStringExtra("number"),intent.getStringArrayExtra("stops")) :
+            room=driver ? Trip.create(intent.getStringExtra("number"),intent.getStringArrayExtra("stops"),intent.getDoubleArrayExtra("pins")) :
                 Trip.read(intent.getByteArrayExtra("listing"),System.currentTimeMillis());
         } catch(Exception invalid) {room=null;}
         if(room==null){stopSelf();return START_NOT_STICKY;}

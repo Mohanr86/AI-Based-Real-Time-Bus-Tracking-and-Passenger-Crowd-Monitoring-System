@@ -10,5 +10,5 @@ jobs:
       - uses: actions/checkout@v6
       - working-directory: smartbus-ai/android-pair
         run: |
-          javac -d "$RUNNER_TEMP" Trip.java Relay.java test/PairTest.java
+          javac -d "$RUNNER_TEMP" Trip.java Relay.java Progress.java test/PairTest.java
           java -ea -cp "$RUNNER_TEMP" org.smartbus.chennai.lite.PairTest

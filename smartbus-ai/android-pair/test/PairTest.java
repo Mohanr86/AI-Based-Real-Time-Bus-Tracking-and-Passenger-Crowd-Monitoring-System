@@ -2,16 +2,29 @@ package org.smartbus.chennai.lite;
 
 public class PairTest {
     public static void main(String[] args) throws Exception {
-        Trip a=Trip.create("TEST 42",Trip.parseStops("First","Junction, Park","Last"));
+        Trip a=Trip.create("TEST 42",Trip.parseStops("First","Junction, Park","Last"),new double[]{13,80,13.01,80,13.02,80,13.03,80});
         long time=System.currentTimeMillis();
+        Progress p=new Progress(a.pins);
+        p.update(time,13,80,10);
+        assert p.near==0 && p.seconds[1]==112 && p.seconds[3]==334;
+        p.update(time+3000,13.011,80,10);
+        assert p.passed==2 && p.seconds[2]==101;
+        p.update(time+6000,13.012,80,0);
+        assert p.seconds[2]==-1;
+        p.update(time+9000,13.013,80.1,8);
+        assert p.offRoute && p.seconds[3]==-1;
         byte[] listing=a.advertise(time);
+        assert java.util.Arrays.equals(a.pins,Trip.read(listing,time).pins);
+        listing[listing.length-78]^=1;
+        assert Trip.read(listing,time)==null;
+        listing[listing.length-78]^=1;
         assert Trip.read(listing,time+30000)==null;
         assert Trip.read(listing,time).matches("test42","","");
         assert Trip.read(listing,time).matches("","junction","LAST");
         assert !a.matches("","Park","Junction") && !a.matches("21","","");
         assert !a.matches("","First","First");
         byte[] data=a.encode(time,13.01,80.01,5,12);
-        assert Trip.create(a.number,a.stops).decode(data,time)==null;
+        assert Trip.create(a.number,a.stops,a.pins).decode(data,time)==null;
         assert a.decode(data,time+50000)==null;
         data[15]^=1;
         assert a.decode(data,time)==null;

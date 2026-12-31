@@ -83,7 +83,7 @@ final class Relay implements Closeable {
         catch (SocketTimeoutException idle) { return null; }
         int length = in.readUnsignedByte();
         if (length >= 128) length = (length & 127) + 128 * in.readUnsignedByte();
-        if (length > 2048) throw new IOException("Oversized packet");
+        if (length > 4096) throw new IOException("Oversized packet");
         byte[] packet = new byte[length];
         in.readFully(packet);
         lastRead = System.nanoTime();

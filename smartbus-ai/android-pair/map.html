@@ -1,0 +1,92 @@
+<!doctype html><html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src data: https://tile.openstreetmap.org; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'">
+<link rel="stylesheet" href="leaflet.css"><script src="leaflet.js"></script>
+<style>
+body,#map{height:100%;margin:0}html{height:100%}#map{background:#e7effb}
+.pin,.bus{display:grid;place-items:center;box-sizing:border-box;border:2px solid white;box-shadow:0 2px 5px #18375e66;border-radius:50%;background:#1659c7;color:white;font:bold 13px sans-serif}
+.pin.current{background:#007968}.bus{background:#ffca38;color:#142e55;border:3px solid #132f65;border-radius:12px;font-size:12px}
+.bus.old{background:#ced4df}
+.tools{position:absolute;z-index:1000;top:9px;right:9px;display:flex;gap:5px}
+button,#hint{background:white;color:#12326c;font:bold 13px sans-serif;padding:11px;border:0;border-radius:12px;box-shadow:0 2px 8px #14356a22}
+#hint{position:absolute;bottom:23px;left:7px;z-index:999;max-width:85%;pointer-events:none}
+</style></head><body>
+<div id="map"></div><div class="tools"><button id="fit">Route</button><button id="follow">Follow bus</button></div>
+<div id="hint">Waiting for GPS</div>
+<script>
+const map=L.map("map",{attributionControl:false}).setView([13.08,80.27],12);
+L.control.attribution({prefix:false}).addTo(map);
+const tiles=L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap contributors"}).addTo(map);
+let coords=[],names=[],markers=[],edit=false,selected=0,vehicle=null,following=false,frame,lastTime=0;
+const line=L.polyline([],{color:"#175bd1",weight:5,dashArray:"8 6"}).addTo(map);
+const hint=document.querySelector("#hint");
+function fit(){
+  following=false;
+  const points=coords.filter(Boolean);
+  if(vehicle) points.push(vehicle.getLatLng());
+  if(points.length) map.fitBounds(points,{paddingTopLeft:[36,54],paddingBottomRight:[36,60],maxZoom:16,animate:false});
+}
+document.querySelector("#fit").onclick=fit;
+document.querySelector("#follow").onclick=()=>{
+  following=true;
+  if(vehicle) map.setView(vehicle.getLatLng(),16);
+};
+map.on("dragstart",()=>following=false);
+function paint(){
+  markers.forEach(m=>map.removeLayer(m));markers=[];
+  coords.forEach((point,i)=>{
+    if(!point)return;
+    const label=document.createElement("strong");label.textContent=(i+1)+". "+names[i];
+    markers.push(L.marker(point,{icon:L.divIcon({className:"pin"+(edit&&i===selected?" current":""),html:String(i+1),iconSize:[25,25]})}).bindPopup(label).addTo(map));
+  });
+  line.setLatLngs(coords.filter(Boolean));
+  if(edit)hint.textContent="Tap to set "+(selected+1)+". "+names[selected];
+}
+function init(labels,points,editing){
+  names=labels;coords=points;edit=editing;
+  document.querySelector("#follow").hidden=edit;
+  paint();fit();
+}
+function choose(i){
+  selected=i;paint();
+  if(coords[i])map.panTo(coords[i]);
+}
+function pin(i,lat,lon){
+  if(!edit)return;
+  coords[i]=[lat,lon];paint();
+  hint.textContent="Pinned "+(i+1)+". "+names[i];
+}
+map.on("click",e=>pin(selected,e.latlng.lat,e.latlng.lng));
+function focusStop(i){
+  following=false;
+  map.setView(coords[i],16);
+  markers[i].openPopup();
+}
+function move(time,lat,lon,stale){
+  if(stale) {
+    cancelAnimationFrame(frame);
+    if(vehicle)vehicle.getElement().classList.add("old");
+    hint.textContent=vehicle?"GPS stale · last position":"Waiting for GPS";return;
+  }
+  if(time<=lastTime)return;
+  const target=L.latLng(lat,lon);
+  hint.textContent="Live GPS · "+new Date(time).toLocaleTimeString();
+  if(!vehicle){
+    vehicle=L.marker(target,{icon:L.divIcon({className:"bus",html:"BUS",iconSize:[45,30]}),zIndexOffset:1000}).addTo(map);
+    fit();
+  }else{
+    vehicle.getElement().classList.remove("old");
+    cancelAnimationFrame(frame);
+    const start=vehicle.getLatLng(),t0=performance.now();
+    const duration=time-lastTime>12000?0:Math.min(2200,(time-lastTime)*0.75);
+    function step(now){
+      const f=duration?Math.max(0,Math.min(1,(now-t0)/duration)):1;
+      vehicle.setLatLng([start.lat+(lat-start.lat)*f,start.lng+(lon-start.lng)*f]);
+      if(f<1)frame=requestAnimationFrame(step);
+    }
+    frame=requestAnimationFrame(step);
+  }
+  lastTime=time;
+  if(following)map.panTo(target);
+}
+</script></body></html>

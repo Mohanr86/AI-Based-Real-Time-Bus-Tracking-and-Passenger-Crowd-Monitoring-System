@@ -33,7 +33,13 @@ public final class MainActivity extends Activity {
     }
     private Listing selected;
     private final java.util.Map<String,Listing> listings=new java.util.LinkedHashMap<>();
-    private Button map;
+    private RouteMap routeMap;
+    private String routeNumber;
+    private String[] names;
+    private double[] pins;
+    private Progress progress;
+    private TextView etaStatus;
+    private Button[] stopRows;
     private Journey shown;
     private boolean driver, requesting;
 
@@ -96,6 +102,8 @@ public final class MainActivity extends Activity {
     }
     private void title(String heading) {
         body.removeAllViews();
+        if(routeMap!=null){routeMap.release();routeMap=null;}
+        body.post(()->((ScrollView)body.getParent()).scrollTo(0,0));
         text("SmartBus   /   LIVE TRIP",15,BLUE,true);
         TextView hero=text(heading,26,WHITE,true);
         background(hero,NAVY);
@@ -139,8 +147,109 @@ public final class MainActivity extends Activity {
         to=field("To stop");
         text("Public GPS sharing",17,INK,true);
         text("Anyone can see your route, exact position and speed via EMQX’s public test relay, even when this phone is locked. Share only on duty with permission. Stop at the end of the route. Two-hour limit.",14,INK,false);
-        button("Share GPS publicly",GOLD,INK,v->begin());
+        button("Review stop pins",GOLD,INK,v->review());
         button("Back",WHITE,BLUE,v->home());
+    }
+    private void embedMap(String[] names,double[] pins,boolean editing){
+        routeMap=new RouteMap(this,names,pins,editing);
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(310));
+        p.topMargin=dp(10);
+        body.addView(routeMap,p);
+    }
+    private void review(){
+        try{
+            routeNumber=Trip.label(number.getText().toString(),16);
+            String[] raw=(from.getText().toString()+","+(via.getText().toString().trim().isEmpty()?"":via.getText().toString()+",")+to.getText().toString()).split(",",-1);
+            if(raw.length<2 || raw.length>16)throw new IllegalArgumentException();
+            names=new String[raw.length];
+            pins=new double[raw.length*2];
+            java.util.Arrays.fill(pins,Double.NaN);
+            for(int i=0;i<raw.length;i++){
+                String[] parts=raw[i].split("@",-1);
+                names[i]=Trip.label(parts[0],36);
+                if(parts.length>1){
+                    String[] pos=parts[1].split(":");
+                    if(pos.length!=2 || parts.length!=2)throw new IllegalArgumentException();
+                    pins[2*i]=Double.parseDouble(pos[0]);
+                    pins[2*i+1]=Double.parseDouble(pos[1]);
+                    if(!(Math.abs(pins[2*i])<=85 && Math.abs(pins[2*i+1])<=180))throw new IllegalArgumentException();
+                }
+            }
+            if(names[0].equalsIgnoreCase(names[names.length-1]))throw new IllegalArgumentException();
+        }catch(IllegalArgumentException bad){notice("Check the bus number and 2–16 stops. Use names or Name@latitude:longitude.");return;}
+        title("Confirm stop pins");
+        getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(body.getWindowToken(),0);
+        Spinner picker=new Spinner(this);
+        String[] labels=new String[names.length];
+        for(int i=0;i<names.length;i++)labels[i]=(i+1)+". "+names[i];
+        picker.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,labels));
+        add(picker,10);
+        embedMap(names,pins,true);
+        picker.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
+            @Override public void onItemSelected(AdapterView<?> v,View child,int i,long id){routeMap.choose(i);}
+            @Override public void onNothingSelected(AdapterView<?> v){}
+        });
+        button("Find selected stop",WHITE,BLUE,v->{
+            int i=picker.getSelectedItemPosition();
+            RouteMap target=routeMap;
+            String name=names[i];
+            v.setEnabled(false);
+            new Thread(()->{
+                android.location.Address result=null;
+                try{
+                    java.util.List<android.location.Address> matches=new android.location.Geocoder(this).getFromLocationName(name+", Chennai, India",1);
+                    if(matches!=null && !matches.isEmpty())result=matches.get(0);
+                }catch(Exception ignored){}
+                final android.location.Address address=result;
+                runOnUiThread(()->{
+                    if(target!=routeMap)return;
+                    v.setEnabled(true);
+                    if(address==null || !address.hasLatitude() || !address.hasLongitude())notice("No match. Tap the map to pin this stop.");
+                    else if(picker.getSelectedItemPosition()==i){
+                        target.setPin(i,address.getLatitude(),address.getLongitude());
+                        notice("Check the suggested pin. Tap to correct it.");
+                    }
+                });
+            }).start();
+        });
+        text("Select each stop above. Tap the map to place or correct its pin. Search uses Android’s Chennai geocoder. Confirm all pins before sharing.",14,INK,false);
+        button("Share GPS publicly",GOLD,INK,v->routeMap.exportPins(raw->{
+            try{
+                org.json.JSONArray points=new org.json.JSONArray(raw);
+                for(int i=0;i<names.length;i++){
+                    if(points.isNull(i)){picker.setSelection(i);notice("Pin "+names[i]+" first");return;}
+                    for(int j=0;j<2;j++)pins[i*2+j]=Math.rint(points.getJSONArray(i).getDouble(j)*1000000)/1000000;
+                    if(i>0 && pins[i*2]==pins[i*2-2] && pins[i*2+1]==pins[i*2-1]){
+                        picker.setSelection(i);notice("Consecutive stops need different pins");return;
+                    }
+                }
+                begin();
+            }catch(Exception invalid){notice("Map still loading. Please try again.");}
+        }));
+        button("Edit stops",WHITE,BLUE,v->{
+            String a=from.getText().toString(),b=to.getText().toString(),c=via.getText().toString();
+            driverSetup();number.setText(routeNumber);from.setText(a);to.setText(b);via.setText(c);
+        });
+    }
+
+    private void mapStatus(Journey trip,Trip.Fix fix,boolean fresh) {
+        routeMap.update(fix,fresh);
+        if(fresh) progress.update(fix.time,fix.lat,fix.lon,fix.speed);
+        String status=!fresh?"Waiting for live GPS":progress.offRoute?"Away from the stop line · ETAs paused":
+            progress.speed<=0?"Waiting for movement":"Approximate ETA · Recent GPS speed";
+        etaStatus.setText(status);
+        for(int i=0;i<stopRows.length;i++){
+            String timing="—";
+            if(i<progress.passed)timing="Passed";
+            else if(fresh && i==progress.near)timing="At stop";
+            else if(fresh && progress.seconds[i]>=0){
+                long arrival=fix.time+progress.seconds[i]*1000L;
+                long minutes=(arrival-System.currentTimeMillis()+59999)/60000;
+                timing=minutes<1?"Due now":new java.text.SimpleDateFormat("h:mm a",Locale.getDefault()).format(new java.util.Date(arrival))+" · "+minutes+" min";
+            }
+            stopRows[i].setText((i+1)+". "+trip.room.stops[i]+"   ·   "+timing);
+            stopRows[i].setTextColor(i<progress.passed?0xff60718a:i==progress.passed?GREEN:INK);
+        }
     }
     private void search() {
         String bus=number.getText().toString().trim(), a=from.getText().toString().trim(), b=to.getText().toString().trim();
@@ -247,11 +356,7 @@ public final class MainActivity extends Activity {
         if (requesting || Journey.active!=null) return;
         Intent i=new Intent(this,Journey.class).putExtra("driver",driver);
         if(driver) {
-            try {
-                String line=Trip.label(number.getText().toString(),16);
-                String[] stops=Trip.parseStops(from.getText().toString(),via.getText().toString(),to.getText().toString());
-                i.putExtra("number",line).putExtra("stops",stops);
-            } catch(IllegalArgumentException bad) {notice("Enter a bus number and 2–16 valid stops in order");return;}
+            i.putExtra("number",routeNumber).putExtra("stops",names).putExtra("pins",pins);
         } else {
             if (System.currentTimeMillis()-selected.trip.announced>25000) {
                 notice("Refresh the trip before following");search();return;
@@ -307,14 +412,19 @@ public final class MainActivity extends Activity {
         detail=text("",16,INK,false);
         coordinates=text("",14,INK,false);
         if (!trip.driver) {
-            map=button("View bus on map",BLUE,WHITE,v->{
-                Trip.Fix f=trip.remote;
-                if (!trip.fresh(f)) return;
-                String point=f.lat+","+f.lon;
-                try {startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("geo:"+point+"?q="+point+"(Bus)")));}
-                catch (ActivityNotFoundException e) {notice("No map app installed");}
-            });
-            text("Alerts once at 1 km and 150 m. Distance is in a straight line. Tap the map button to send this fix to your chosen maps app.",14,INK,false);
+            embedMap(trip.room.stops,trip.room.pins,false);
+            progress=new Progress(trip.room.pins);
+            etaStatus=text("Waiting for live GPS",16,GREEN,true);
+            text("Dashed lines join stop pins. Times use direct segments, without traffic or dwell time. Alerts at 1 km and 150 m from your boarding point.",14,INK,false);
+            stopRows=new Button[trip.room.stops.length];
+            for(int i=0;i<stopRows.length;i++){
+                final int index=i;
+                stopRows[i]=button(trip.room.stops[i],WHITE,INK,v->{
+                    routeMap.run("focusStop("+index+")");
+                    ((ScrollView)body.getParent()).smoothScrollTo(0,routeMap.getTop());
+                });
+                stopRows[i].setGravity(Gravity.START);
+            }
         }
         button(trip.driver?"Stop sharing":"Stop following",0xffffe4e4,0xff982532,
             v->stopService(new Intent(this,Journey.class)));
@@ -335,7 +445,7 @@ public final class MainActivity extends Activity {
                 Location local=trip.local;
                 Trip.Fix bus=trip.remote;
                 boolean fresh=trip.fresh(bus);
-                if (!trip.driver) map.setEnabled(fresh);
+                if (!trip.driver) mapStatus(trip,bus,fresh);
                 String accuracy=local==null?"Finding GPS outdoors…":String.format(Locale.US,"%s · ±%.0f m",trip.driver?"Phone GPS":"Stop pinned",local.getAccuracy());
                 detail.setText(trip.link+"  ·  "+accuracy);
                 if (trip.driver) coordinates.setText("Your GPS is public while sharing. Stop sharing when off duty.");
@@ -348,5 +458,9 @@ public final class MainActivity extends Activity {
         }
     };
     @Override protected void onResume() {super.onResume();openSearch();handler.post(refresh);}
+    @Override protected void onDestroy(){
+        if(routeMap!=null){body.removeView(routeMap);routeMap.release();routeMap=null;}
+        super.onDestroy();
+    }
     @Override protected void onPause() {pauseSearch();handler.removeCallbacks(refresh);super.onPause();}
 }
