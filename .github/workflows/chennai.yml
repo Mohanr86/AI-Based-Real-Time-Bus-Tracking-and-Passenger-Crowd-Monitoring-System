@@ -8,5 +8,6 @@ jobs:
     timeout-minutes: 6
     steps:
       - uses: actions/checkout@v6
+      - run: python smartbus-ai/scripts/test_mtc_feed.py
       - run: pip install playwright && playwright install chromium
       - run: python smartbus-ai/scripts/test_chennai_site.py
