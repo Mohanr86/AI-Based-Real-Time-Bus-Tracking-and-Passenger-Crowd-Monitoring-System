@@ -1,6 +1,22 @@
-# SmartBus Live · Android 4.0
+# SmartBus Live · Android 5.0
 
-[Download the test APK](../releases/SmartBus-Pair.apk) on both phones. It updates SmartBus 3.0, Pair 2.0 and the old Lite package. Version 4 uses a new route format with signed coordinates. Both devices must use the new version. Android 7 or later, internet, precise GPS, automatic time and notification permission are required. This is a stand-alone field test of buses using SmartBus. The app has no official transit feed.
+[Download the test APK](../releases/SmartBus-Pair.apk) on Android 7 or newer. It updates SmartBus 4.0 in place.
+
+## Chennai MTC
+
+1. Enter **21G**, or enter **Island Ground** and **Kilambakkam** under From and To. Select **Search Chennai MTC**. The local catalogue supports exact numbers and partial stop names on a single route, in travel order.
+2. Choose the direction using the destination, via stop and stop count. The numbered route preview is static. Tap a stop below it to check live arrivals near that pin.
+3. Choose **Live route map** and select a bus under **Live on this route**. Check its destination, service status and last update. The provider can show both directions, estimated positions, parked vehicles or no reports. Use **Browser** if the Android WebView lacks WebGL or the map fails to load.
+
+The APK includes an offline snapshot of 1,121 numbers, 3,930 stop patterns and 5,438 stops. It does not require a cooperating driver, a server address, GPS permission or a trip code for MTC. Search stays on the phone. Preview tiles contact OpenStreetMap. Opening the hosted map sends the route and variant or public stop coordinates to maps.reclaim.city. An internet connection is required for tiles and live information. This community integration is independent of MTC. Background alerts only apply to SmartBus driver trips.
+
+### Data and code
+
+MTC / CUMTA via Chennai One and [Reclaim Chennai](https://reclaim.city). See [source revisions and licenses](../android-pair/assets/NOTICE.txt). The derived route database uses ODbL. From android-pair, download the pinned archive at SOURCE in import_chennai.py and run `python3 import_chennai.py mtc-bus.zip` to reproduce the two TSV files. To refresh, review the upstream schema, revision, digest and catalogue tests before rebuilding. The APK uses a Java adaptation of OneBusAway Android’s polyline decoder for road shapes and Traccar’s coordinate distance method for road length.
+
+## SmartBus driver trips
+
+Both devices should install this APK. Public sharing requires precise GPS, internet and automatic time. Enable notifications for arrival alerts.
 
 ## Driver
 
@@ -12,7 +28,7 @@
 
 ## Passenger
 
-1. Search by bus number, or enter both From and To. A number plus two stops narrows the results further. The search ignores case, accepts partial names and requires the destination to follow the boarding stop. Use Swap stops for the return trip. Only drivers actively sharing through this version appear.
+1. Choose **Find buses · SmartBus drivers** after filling in the search fields. Search by bus number, or enter both From and To. A number plus two stops narrows the results further. The search ignores case, accepts partial names and requires the destination to follow the boarding stop. Use Swap stops for the return trip. Only drivers actively sharing through this version appear.
 2. Wait several seconds for advertisements. Check the direction and intermediate stops. Multiple vehicles may have the same number. The short label identifies a trip in the list and on the driver screen. Routes are self-reported, with no operator identity verification.
 3. Select Track bus. While at your boarding point, tap Pin my stop & notify me. The first accurate passenger GPS fix defines the alert point locally. Stop and reselect to pin a different location. Search text stays on the phone.
 4. Use **Follow bus** for a moving close-up or **Route** to see every pin. Tap a numbered row to center the map on a stop. The marker moves between measured positions and turns gray on signal loss. OpenStreetMap supplies the background tiles and receives tile requests for the area viewed. Streets may be unavailable if the tile service is blocked. The line connects stops in order and is not road navigation.

@@ -62,6 +62,9 @@ with sync_playwright() as p:
     page.evaluate("choose(1)")
     page.mouse.click(190, 180)
     assert page.evaluate("coords.every(Boolean) && coords[0][0]!==coords[1][0]")
+    page.goto("https://map.smartbus.invalid/map.html")
+    page.evaluate("init(['A','B'],[[13,80],[13.02,80]],false);showRoad([[13,80],[13.01,80.01],[13.02,80]])")
+    assert page.evaluate("line.getLatLngs().length===3 && document.querySelector('#follow').hidden")
     assert not errors, errors
     print(
         "PASS: pin editor, three stop markers, interpolation, follow, stale state, stop focus"

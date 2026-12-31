@@ -57,3 +57,20 @@ The [phone-sized screenshots](screenshots/overview.png) use an isolated SQLite t
 The [Android 15 test](https://github.com/Mohanr86/AI-Based-Real-Time-Bus-Tracking-and-Passenger-Crowd-Monitoring-System/actions/runs/52941173080) used two isolated app IDs on one emulator, a synthetic three-stop route with exact coordinates and a simulated GPS fix. It verified the route review, searches, GPS display, embedded Follow bus control, final stop row and notification after pressing Home. The [relay test](https://github.com/Mohanr86/AI-Based-Real-Time-Bus-Tracking-and-Passenger-Crowd-Monitoring-System/actions/runs/52941176734) checked signed stop coordinates, ETA arithmetic, passed stops, stopped and off-route handling and network delivery.
 
 Run `python android-pair/test/map_test.py` from smartbus-ai to exercise the APK's packaged Leaflet interface in Chromium. The test runs without external tiles and checks tap-to-place, the stop markers, animation between fixes, stale marker state and stop focus. Road tiles, geocoder quality, real vehicle movement, ETA accuracy and notifications on physical phones remain field checks.
+
+## SmartBus Live 5.0 Chennai integration
+
+The [mobile-sized Chromium test](https://github.com/Mohanr86/AI-Based-Real-Time-Bus-Tracking-and-Passenger-Crowd-Monitoring-System/actions/runs/53002272028) loaded 21G working 115, counted 19 provider reports, opened a bus and opened High Court stop arrivals. This is a point-in-time coverage check. It does not independently validate GPS positions. No physical bus ride was tested.
+
+From android-pair, run the catalogue test and the APK map test with JDK 17, Python Playwright and Chromium installed.
+
+```sh
+classes=$(mktemp -d)
+javac -d "$classes" Chennai.java DistanceCalculator.java PolylineDecoder.java test/CatalogTest.java
+java -ea -cp "$classes" org.smartbus.chennai.lite.CatalogTest
+python3 test/map_test.py
+```
+
+All 3,930 patterns resolved to geometry. Tests covered 3,724 shapes, directional intermediate stop queries, 21G distance, preview road display, the pin editor, tracking and stale markers.
+
+The [Android 15 emulator run](https://github.com/Mohanr86/AI-Based-Real-Time-Bus-Tracking-and-Passenger-Crowd-Monitoring-System/actions/runs/53002447564) passed number and stop searches, opened the hosted map activity and checked the existing SmartBus paired trip with synthetic GPS and background notification on two isolated app installations. Hosted page contents were tested separately in Chromium.

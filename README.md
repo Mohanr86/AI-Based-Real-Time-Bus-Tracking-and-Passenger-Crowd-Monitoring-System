@@ -1,8 +1,10 @@
 # SmartBus AI
 
-## SmartBus Live 4.0
+## SmartBus Live 5.0
 
-[Download the Android APK](smartbus-ai/releases/SmartBus-Pair.apk) for driver and passenger. [Search, tracking and privacy](smartbus-ai/docs/pair.md). Drivers can opt into public GPS sharing. Passengers search by bus number or ordered stops, follow the moving bus on an in-app map, check per-stop ETAs and receive background proximity alerts without a code. Install version 4 on both phones. Only drivers using this version appear.
+[Download the Android APK](smartbus-ai/releases/SmartBus-Pair.apk) and choose **Search Chennai MTC**. Enter a bus number such as 21G or two stops in travel order. Select a direction and open **Live route map** to see reports from [Reclaim Chennai](https://reclaim.city). Route search works offline. Live coverage depends on the provider and the bus.
+
+The separate **SmartBus drivers** option supports volunteer GPS sharing, stop ETAs and background proximity alerts. [Search, tracking and privacy](smartbus-ai/docs/pair.md).
 
 ## Deploy the separate fleet API
 
