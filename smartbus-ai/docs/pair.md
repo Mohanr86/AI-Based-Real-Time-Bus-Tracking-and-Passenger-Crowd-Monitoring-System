@@ -1,23 +1,32 @@
-# SmartBus two-phone field test
+# SmartBus Live · Android 3.0
 
-[Install the signed test APK](../releases/SmartBus-Pair.apk) on both Android phones (Android 7+). It updates the older Lite package and replaces the sample interface. This build is for a single shared trip. It operates independently of the fleet dashboard and does not use a demonstration feed.
+[Download the test APK](../releases/SmartBus-Pair.apk) on both phones. It updates SmartBus Pair 2.0 and the old Lite package. Both devices must use the new version. Android 7 or later, internet, precise GPS, automatic time and notification permission are required. This is a stand-alone field test of buses using SmartBus. The app has no official transit feed.
 
-## Pair safely
+## Driver
 
-1. Enable automatic date and time, location and internet on both phones. Stand outdoors for a good GPS fix. Grant precise location while using the app and allow notifications. No always-on location permission is required.
-2. While parked, the driver selects Driver and Start sharing GPS. Wait for GPS sharing active. Share the new 24-character code privately with the passenger using a trusted channel. Anyone with the code can see and impersonate that trip. Do not post it publicly.
-3. At the boarding point, the passenger chooses Passenger, pastes the code and taps Pin my stop & notify me. Wait for Stop pinned and a fresh distance reading. The first accurate GPS fix stays fixed even if the passenger walks away. Stop and rejoin to choose a new point.
-4. Press Home or lock the screen. Leave the ongoing trip notification active. For a full test start more than 1 km away. The rider receives one alert within 1 km and another within 150 m. Starting within 150 m triggers only the nearby alert. This measures straight-line proximity, including adjacent roads, without predicting a time or direction of travel. Account for GPS uncertainty.
-5. Stop on both phones from the app or ongoing notification. Trips expire after two hours. A driver who restarts needs to send a fresh code. Never operate the phone while driving.
+1. Park safely and select Driver. Enter the bus number and the first and last stops. Optionally add intermediate names in travel order, separated by commas. Use 2–16 stops total.
+2. Start only if you are authorized to publish this bus's position. **Anyone can view the route, GPS location and speed during public sharing.** Never start at a private address. No passenger invitation is needed.
+3. Choose Share GPS publicly. Grant location while using the app and allow notifications. Wait for GPS sharing active. A fresh sensor fix is required for discovery.
+4. Stop sharing when off duty from the app or notification. The service also ends after two hours. Do not interact with the phone while driving.
 
-## Reliability and privacy
+## Passenger
 
-The driver sends fresh GPS fixes through the EMQX public test broker on TCP 8883 with TLS. The topic is derived from the random trip secret. GPS, speed, timestamp and accuracy are encrypted with AES-GCM on the sending device. No retained locations are requested. The broker sees connection metadata and ciphertext. The passenger's boarding point stays in memory on that phone. Opening a map shares the displayed bus location with the chosen maps app.
+1. Search by bus number, or enter both From and To. A number plus two stops narrows the results further. The search ignores case, accepts partial names and requires the destination to follow the boarding stop. Use Swap stops for the return trip. Only drivers actively sharing through this version appear.
+2. Wait several seconds for advertisements. Check the direction and intermediate stops. Multiple vehicles may have the same number. The short label identifies a trip in the list and on the driver screen. Routes are self-reported, with no operator identity verification.
+3. Select Track bus. While at your boarding point, tap Pin my stop & notify me. The first accurate passenger GPS fix defines the alert point locally. Stop and reselect to pin a different location. Search text stays on the phone.
+4. Follow live coordinates, speed and straight-line distance. View bus on map opens the current position in an installed maps app. Return for the next update. A map app receives the selected coordinates.
+5. Press Home or lock the phone. The ongoing foreground service can alert once within 1 km and once within 150 m. Starting within 150 m triggers only the nearby alert. Adjacent roads can trigger an alert. These are proximity thresholds, not scheduled arrivals or guarantees. Test from more than 1 km apart to see both alerts. Stop following after boarding.
 
-Use consenting testers only. This free public broker has no availability guarantee. Do not rely on it for safety or scheduled transit. Corporate Wi-Fi or carrier firewalls may block MQTT. Try mobile data if the status stays offline. Check the code, GPS reception, clock sync and Android notification or battery restrictions if updates stop. Force-stop, reboot, aggressive battery management or a lost internet connection may interrupt alerts. Rejecting fixes older than 45 seconds or with reported accuracy worse than 80 metres avoids displaying stale GPS as current.
+## Limits and privacy
 
-## Build and tests
+The public EMQX test broker uses TLS on TCP 8883. It sees connection metadata and public messages. A fresh EC signing key for each driver trip ties subsequent fixes to the selected listing. Signatures cannot establish a driver's real-world identity or prevent another user advertising a similar route. No retained messages are requested. Third parties may record public traffic.
 
-Use Android SDK platform 37.0 and build tools 37.0.0 with JDK 17. Run `android-pair/build.sh` from smartbus-ai. The script uses a local test signing key. The SHA-256 file beside the APK identifies this build. The manual Two-phone relay check workflow tests two Java clients using synthetic data. The Android paired trip workflow uses an emulator and a second package ID to isolate the passenger process.
+The driver publishes roughly every three seconds with fresh GPS. Listings refresh about every five seconds and expire after 25 seconds without an update. The passenger ignores stale, replayed or invalidly signed locations, and GPS fixes older than 45 seconds or less accurate than 80 metres. A new driver session requires selecting the new listing. Poor GPS, a blocked MQTT port, broker outages, battery restrictions, force-stop or reboot can interrupt tracking.
 
-[Online relay test](https://github.com/Mohanr86/AI-Based-Real-Time-Bus-Tracking-and-Passenger-Crowd-Monitoring-System/actions/runs/52915094090) and [Android 15 emulator test](https://github.com/Mohanr86/AI-Based-Real-Time-Bus-Tracking-and-Passenger-Crowd-Monitoring-System/actions/runs/52915531171) passed. The emulator test granted permissions at install, used simulated GPS, launched both roles, sent the app to the background and checked Android's notification list for the nearby alert. Physical devices, real-world movement and lock-screen battery restrictions still need a field test.
+The test app does not connect public volunteers to the separate authenticated fleet database or camera and prediction pipelines. Use a dedicated broker with operator authentication and fleet authorization for public deployment.
+
+## Build and verification
+
+Use JDK 17, Android SDK platform 37.0 and build tools 37.0.0. Run `android-pair/build.sh` from smartbus-ai. Keep signing material private. Local builds generate a development key if none exists. Check `releases/SmartBus-Pair.apk.sha256` for the published build.
+
+The Two-phone relay check workflow exercises route discovery, ordered stop matching, duplicate rejection, message tampering, separate trip identities and proximity thresholds. The Android paired trip workflow uses an isolated test directory and two app IDs so simulated locations never appear in real search results.

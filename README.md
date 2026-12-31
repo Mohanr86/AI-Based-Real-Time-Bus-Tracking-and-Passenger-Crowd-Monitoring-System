@@ -1,8 +1,8 @@
 # SmartBus AI
 
-## Two phones · real GPS
+## SmartBus Live 3.0
 
-[Download SmartBus Pair 2.0](smartbus-ai/releases/SmartBus-Pair.apk) for both driver and passenger. [Pairing instructions and privacy](smartbus-ai/docs/pair.md). This signed field-test build updates Lite and uses a private trip code, with no server address, login or demo data.
+[Download the Android APK](smartbus-ai/releases/SmartBus-Pair.apk) for driver and passenger. [Search, tracking and privacy](smartbus-ai/docs/pair.md). Drivers can opt into public GPS sharing. Passengers search by bus number or ordered stops and receive background proximity alerts without a code. Only drivers using this version appear.
 
 ## Deploy the separate fleet API
 
