@@ -93,8 +93,8 @@ try:
     find("Live route map", retry="Island Ground")
     def start_watch():
         find("Select your stop", retry="Arrival alert")
-        find("Start alert", retry="^2. High Court")
-        tap("Start alert")
+        find("(?i)Start alert", retry="^2. High Court")
+        tap("(?i)Start alert")
         shell("input", "keyevent", "3")
 
     start_watch()
