@@ -90,3 +90,16 @@ Training now records median absolute ETA error and capacity classification count
 [Download the test APK](../releases/SmartBus-Lite.apk). This separate package bundles the web dashboard and passenger and driver screens. Use Android 7 or newer with an up-to-date Android System WebView. Enter the trusted HTTPS origin of your own SmartBus deployment each time you open the app. The server must support /api/v1 and /ws on the same host. The app remembers the last address. Keep the app visible for GPS and use the full native app for background location. Lite has no native QR scanner or native reminders. Android WebView file downloads are unsupported.
 
 To rebuild, install frontend dependencies with npm ci in frontend. Use JDK 17, Android platform 37.0, build tools 37.0.0, zip and unzip. Set ANDROID_HOME and run `android-lite/build.sh` from smartbus-ai. This creates a local development key outside the repository. With Compose running and ADMIN_PASSWORD exported, run `BASE_URL=http://127.0.0.1:8080 LITE_APK=releases/SmartBus-Lite.apk python scripts/browser_test.py` to exercise the packaged HTML, JS and CSS in mobile-width Chromium. This does not exercise Android itself.
+
+## Public HTTPS deployment
+
+Use a Linux server with Docker Compose 2.33.1 or newer. Point a DNS hostname you control at the server and allow inbound TCP 80 and 443. Keep PostgreSQL, Valkey and Uvicorn private. The deployment uses 172.30.98.0/29 for its trusted proxy network. If that subnet conflicts, change both the subnet and the matching proxy and trusted IPs in infrastructure/https.yml.
+
+From smartbus-ai, initialize a private .env following the root README. Add SMARTBUS_HOST set to the bare public DNS name without scheme, path or port. Leave HTTP_BIND and HTTPS_BIND unset for standard ports. Back up existing records before upgrading.
+
+```sh
+docker compose -f docker-compose.yml -f infrastructure/https.yml up -d --build
+docker compose -f docker-compose.yml -f infrastructure/https.yml logs --tail 30 caddy
+```
+
+Caddy obtains and renews the public certificate and redirects HTTP to HTTPS. Keep the tls_data volume. With the project Python environment active, run `python scripts/check_https.py https://YOUR_HOSTNAME` from a separate network. Enter that same origin in the app after both checks pass. Do not enter localhost on a phone. The workspace smoke test used a local CA and loopback bindings, which are only suitable for local verification.

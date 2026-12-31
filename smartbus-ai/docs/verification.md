@@ -40,3 +40,7 @@ No genuine historical fleet dataset was available. No field MAE, RMSE, detection
 ## Open scope
 
 This development release does not satisfy full field acceptance. Physical Android background tracking, camera calibration, ESP32 compilation and real device authorization, external data sources and TLS termination require validation. Further work includes device-side buffering before broker delivery, multi-transfer routing, push delivery, expanded historical analysis, field validation of drift thresholds and deployment load testing. Drivers are role-based users. Aggregate count rows include event deltas and predictions share one table. This schema consolidates some entities from the original brief. The generated API schema describes available routes. The WebSocket feeds are /ws/buses/live, /ws/buses/{id}, /ws/routes/{id} and /ws/admin/alerts. Send the admin JWT as the first text frame for alerts.
+
+## Lite 1.1 and HTTPS
+
+The [phone-sized screenshots](screenshots/overview.png) use an isolated SQLite test trip and Chromium at 412 × 900. The passenger capture shows the service details below the map. The APK assets matched the tested web build byte for byte. The dashboard now groups route deviations, GPS outages and overdue arrivals and departures by total and open alerts. The HTTPS overlay passed a local Caddy certificate check with an explicit test CA, a live fleet request and a secure WebSocket snapshot. External reachability and Android device installation remain unverified.

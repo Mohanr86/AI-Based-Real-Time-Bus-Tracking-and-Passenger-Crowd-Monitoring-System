@@ -148,6 +148,8 @@ def test_supervision_and_privacy():
             and "Arrival overdue" in reasons
         )
         report = request("admin/insights")
+        assert report["incidents"]["GPS offline"] == {"total": 1, "open": 1}
+        assert "Inspection" not in str(report["incidents"])
         assert report["stops"][0]["boarded"] == 3
         assert sum(report["weekly"].values()) == sum(report["monthly"].values()) == 3
         assert len(report["peak_hours"]) == 1

@@ -1,0 +1,13 @@
+{$SMARTBUS_HOST} {
+    encode gzip
+    header {
+        X-Content-Type-Options nosniff
+        Referrer-Policy no-referrer
+        X-Frame-Options DENY
+    }
+    @api path /api/* /ws/*
+    reverse_proxy @api api-ingress:8000
+    @internal path /docs* /openapi.json /redoc*
+    respond @internal 404
+    reverse_proxy web:80
+}

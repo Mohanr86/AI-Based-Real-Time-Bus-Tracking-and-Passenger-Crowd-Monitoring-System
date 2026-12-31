@@ -181,8 +181,18 @@ def insights(s, days):
                 alighted=off,
             )
         )
+    incidents = defaultdict(lambda: {"total": 0, "open": 0})
+    tracked = ("Route deviation", "GPS offline", "Arrival overdue", "Departure overdue")
+    for reason, resolved in (
+        s.query(Alert.reason, Alert.resolved)
+        .filter(Alert.ts >= cutoff, Alert.reason.in_(tracked))
+    ):
+        incidents[reason]["total"] += 1
+        if resolved is None:
+            incidents[reason]["open"] += 1
     peak = max(hours.values(), default=0)
     return dict(
+        incidents=incidents,
         weekly=dict(sorted(weekly.items())),
         monthly=dict(sorted(monthly.items())),
         peak_hours=sorted(h for h, count in hours.items() if peak and count == peak),

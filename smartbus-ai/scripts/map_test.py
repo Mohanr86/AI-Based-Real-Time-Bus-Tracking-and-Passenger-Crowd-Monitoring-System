@@ -62,10 +62,23 @@ def exercise(root, password):
                 "pageerror",
                 lambda exc: (print(str(exc), flush=True), errors.append(str(exc))),
             )
+            def capture(name):
+                directory = os.getenv("SMARTBUS_SCREENSHOTS")
+                if directory:
+                    page.set_viewport_size({"width": 412, "height": 900})
+                    page.evaluate("window.scrollTo(0,0)")
+                    page.wait_for_timeout(400)
+                    if name == "passenger":
+                        page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+                    page.screenshot(path=f"{directory}/{name}.png", animations="disabled")
+                    page.set_viewport_size({"width": 1280, "height": 720})
+
             page.goto(root)
 
             def signin(name):
                 page.get_by_role("link", name="Sign in").click()
+                if name == "admin":
+                    capture("account")
                 page.get_by_placeholder("Username").first.fill(name)
                 page.locator("input[type=password]").first.fill(password)
                 page.get_by_role("button", name="Sign in").click()
@@ -73,6 +86,7 @@ def exercise(root, password):
             signin("admin")
             page.get_by_text("Audit history").wait_for()
             page.get_by_text("Prediction errors").wait_for()
+            capture("operations")
             with page.expect_download() as download:
                 page.get_by_role("button", name="CSV").click()
             assert "TestBus" in download.value.path().read_text()
@@ -86,6 +100,8 @@ def exercise(root, password):
             page.wait_for_selector("html[data-theme=dark]")
             page.get_by_role("button", name="Sign out").click()
             signin("test")
+            page.get_by_placeholder("Report only when safely stopped").wait_for()
+            capture("driver")
             page.get_by_placeholder("Report only when safely stopped").fill(
                 "Check tyres"
             )
@@ -102,6 +118,7 @@ def exercise(root, password):
             page.get_by_role("button", name="Unsave route TestRoute").wait_for()
             send("gps", lat=13, lon=80.01, speed=22)
             page.get_by_text("50% complete", exact=False).wait_for()
+            capture("passenger")
             post("trips/" + str(trip["id"]) + "/end")
             page.get_by_role("button", name="TestRoute TestBus · Off duty").wait_for()
             page.get_by_text("— / 40 passengers · Off duty").wait_for()

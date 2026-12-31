@@ -65,6 +65,16 @@ function Insights({ report }) {
         <p>{report.used} buses operated during this period.</p>
       </article>
       <article>
+        <h2>Service incidents</h2>
+        <p>Route deviations, GPS outages and delays reported in this period</p>
+        {Object.entries(report.incidents ?? {}).map(([reason, counts]) => (
+          <p key={reason}>
+            <strong>{reason}</strong> · {counts.total} reported · {counts.open} open
+          </p>
+        ))}
+        {!Object.keys(report.incidents ?? {}).length && <p>No incidents recorded</p>}
+      </article>
+      <article>
         <h2>Stop demand</h2>
         {report.stops.length ? (
           <>

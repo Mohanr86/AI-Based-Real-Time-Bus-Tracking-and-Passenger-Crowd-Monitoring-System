@@ -1,0 +1,40 @@
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      SMARTBUS_HOST: ${SMARTBUS_HOST:?Set your public DNS hostname}
+    ports:
+      - "${HTTP_BIND:-80}:80"
+      - "${HTTPS_BIND:-443}:443"
+    volumes:
+      - ./infrastructure/Caddyfile:/etc/caddy/Caddyfile:ro
+      - tls_data:/data
+    depends_on: [web, api]
+    networks:
+      default:
+        gw_priority: 1
+      ingress:
+        ipv4_address: 172.30.98.6
+  web:
+    ports: !reset []
+    restart: unless-stopped
+  api:
+    restart: unless-stopped
+    environment:
+      FORWARDED_ALLOW_IPS: "172.30.98.6"
+    networks:
+      default:
+      ingress:
+        aliases: [api-ingress]
+  db:
+    restart: unless-stopped
+  cache:
+    restart: unless-stopped
+volumes:
+  tls_data:
+networks:
+  ingress:
+    ipam:
+      config:
+        - subnet: 172.30.98.0/29
