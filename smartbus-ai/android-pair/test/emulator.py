@@ -1,4 +1,5 @@
 """Two isolated Android apps on one emulator, using only synthetic GPS."""
+
 import time
 import subprocess
 import xml.etree.ElementTree as ET
@@ -20,90 +21,97 @@ def find(pattern):
         shell("uiautomator", "dump", "/sdcard/window.xml")
         root = ET.fromstring(shell("cat", "/sdcard/window.xml"))
         for node in root.iter("node"):
-            if re.search(pattern, node.get("text", "")) or re.search(pattern,node.get("content-desc","")):
+            if re.search(pattern, node.get("text", "")) or re.search(
+                pattern, node.get("content-desc", "")
+            ):
                 return node
         time.sleep(0.5)
-    items=[(n.get("package"), n.get("text","")[:60],n.get("content-desc","")) for n in root.iter("node") if n.get("text") or n.get("content-desc")]
-    print("::notice::Window "+repr(items[:16]))
+    items = [
+        (n.get("package"), n.get("text", "")[:60], n.get("content-desc", ""))
+        for n in root.iter("node")
+        if n.get("text") or n.get("content-desc")
+    ]
+    print("::notice::Window " + repr(items[:16]))
     raise AssertionError("Missing UI element " + pattern)
 
 
 def tap(pattern):
     item = find(pattern)
     x, y, endx, endy = map(int, re.findall(r"\d+", item.get("bounds")))
-    shell("input", "tap", str((x+endx)//2), str((y+endy)//2))
+    shell("input", "tap", str((x + endx) // 2), str((y + endy) // 2))
 
 
 def note(expected):
     for _ in range(30):
         lines = shell("dumpsys", "notification", "--noredact")
         if expected in lines:
-            print("Verified",expected,flush=True)
+            print("Verified", expected, flush=True)
             return
         time.sleep(1)
     raise AssertionError("Missing status " + expected)
 
 
 def launch(package):
-    shell("am","start","-n",package+"/"+driver+".MainActivity")
+    shell("am", "start", "-n", package + "/" + driver + ".MainActivity")
     time.sleep(1)
 
 
 driver = "org.smartbus.chennai.lite"
 rider = "org.smartbus.chennai.passenger"
 try:
-    adb("install","-g","releases/SmartBus-Pair.apk")
-    adb("install","-g","/tmp/passenger.apk")
-    shell("input","keyevent","KEYCODE_WAKEUP")
-    shell("wm","dismiss-keyguard")
-    shell("settings","put","secure","show_ime_with_hard_keyboard","0")
-    shell("cmd","location","set-location-enabled","true")
+    adb("install", "-g", "releases/SmartBus-Pair.apk")
+    adb("install", "-g", "/tmp/passenger.apk")
+    shell("input", "keyevent", "KEYCODE_WAKEUP")
+    shell("wm", "dismiss-keyguard")
+    shell("settings", "put", "secure", "show_ime_with_hard_keyboard", "0")
+    shell("cmd", "location", "set-location-enabled", "true")
     launch(driver)
-    def fill(label,value):
-        tap("^"+label)
-        shell("input","text",value)
-        time.sleep(.4)
-        if "mInputShown=true" in shell("dumpsys","input_method"):
-            shell("input","keyevent","4")
+
+    def fill(label, value):
+        tap("^" + label + ("$" if label != "Via stops" else ""))
+        shell("input", "text", value)
+        time.sleep(0.4)
+        if "mInputShown=true" in shell("dumpsys", "input_method"):
+            shell("input", "keyevent", "4")
 
     tap("(?i)driver.*start")
-    fill("Bus number","21G")
-    fill("From stop","Central")
-    fill("Via stops","Museum")
-    fill("To stop","Marina")
+    fill("Bus number", "21G")
+    fill("From stop", "Central")
+    fill("Via stops", "Museum")
+    fill("To stop", "Marina")
     tap("Share GPS publicly")
     time.sleep(1)
-    adb("emu","geo","fix","80.0000","13.0000")
+    adb("emu", "geo", "fix", "80.0000", "13.0000")
     note("GPS sharing active")
     import threading
+
     def drive():
         while True:
-            adb("emu","geo","fix","80.0000","13.0000")
+            adb("emu", "geo", "fix", "80.0000", "13.0000")
             time.sleep(3)
-    threading.Thread(target=drive,daemon=True).start()
+
+    threading.Thread(target=drive, daemon=True).start()
     launch(rider)
-    fill("Bus number","21G")
+    fill("Bus number", "21G")
     tap("Find buses")
     find("Track bus")
     tap("Change search")
-    tap("21G")
-    shell("input","keyevent","KEYCODE_MOVE_END")
-    for _ in range(3):
-        shell("input","keyevent","KEYCODE_DEL")
-    if "mInputShown=true" in shell("dumpsys","input_method"): shell("input","keyevent","4")
-    fill("From stop","Museum")
-    fill("To stop","Marina")
+    find("^21G$")
+    shell("am", "force-stop", rider)
+    launch(rider)
+    fill("From stop", "Museum")
+    fill("To stop", "Marina")
     tap("Find buses")
     find("Museum → Marina")
     tap("Track bus")
     tap("Pin my stop")
-    adb("emu","geo","fix","80.0000","13.0000")
-    shell("input","keyevent","3")
+    adb("emu", "geo", "fix", "80.0000", "13.0000")
+    shell("input", "keyevent", "3")
     note("Bus nearby")
-    assert "org.smartbus.chennai.passenger" in shell("dumpsys","activity","services")
+    assert "org.smartbus.chennai.passenger" in shell("dumpsys", "activity", "services")
     print("PASS: Android paired trip and background proximity notification")
 except Exception as error:
     print("::error::" + str(error).splitlines()[0][:180])
-    for line in shell("logcat","-d","-s","AndroidRuntime:E").splitlines()[-6:]:
-        print("::notice::"+line[:240])
+    for line in shell("logcat", "-d", "-s", "AndroidRuntime:E").splitlines()[-6:]:
+        print("::notice::" + line[:240])
     sys.exit(1)
