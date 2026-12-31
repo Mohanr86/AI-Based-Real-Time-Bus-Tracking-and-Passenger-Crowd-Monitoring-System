@@ -1,5 +1,9 @@
 # SmartBus AI
 
+## Deploy the API for phone testing
+
+[Deploy to Render](https://render.com/deploy?repo=https://github.com/Mohanr86/AI-Based-Real-Time-Bus-Tracking-and-Passenger-Crowd-Monitoring-System) using the [Blueprint](render.yaml). Review the two free plans before applying. See [phone setup](smartbus-ai/docs/render.md) for verification, credentials and limits.
+
 ## Android test builds
 
 [View SmartBus Lite screenshots](smartbus-ai/docs/screenshots/overview.png) · [HTTPS setup](smartbus-ai/docs/operations.md#public-https-deployment)

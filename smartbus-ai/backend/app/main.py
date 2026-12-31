@@ -19,7 +19,7 @@ from fastapi import (
 )
 from fastapi.security import HTTPBearer
 from fastapi.responses import JSONResponse
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.util import get_remote_address
 from slowapi.errors import RateLimitExceeded
@@ -101,6 +101,17 @@ app.state.limiter = Limiter(
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 app.add_middleware(SlowAPIMiddleware)
 api = APIRouter(prefix="/api/v1")
+
+
+@app.get("/healthz", include_in_schema=False)
+@app.state.limiter.exempt
+def readiness():
+    try:
+        with engine.connect() as connection:
+            connection.exec_driver_sql("SELECT 1 FROM buses LIMIT 1").first()
+    except SQLAlchemyError:
+        return JSONResponse({"status": "unavailable"}, 503)
+    return {"status": "ready"}
 
 
 def require(ok, msg="Forbidden", status=403):

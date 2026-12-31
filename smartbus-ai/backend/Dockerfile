@@ -6,6 +6,6 @@ RUN --mount=type=secret,id=ca if [ -f /run/secrets/ca ]; then export PIP_CERT=/r
 COPY alembic.ini .
 COPY backend backend
 COPY ai_engine ai_engine
-CMD ["sh","-c","alembic upgrade head && exec uvicorn backend.app.main:app --host 0.0.0.0"]
+CMD ["sh","-c","alembic upgrade head && exec uvicorn backend.app.main:app --host 0.0.0.0 --port \"${PORT:-8000}\""]
 COPY scripts scripts
 COPY iot/bridge.py iot/bridge.py

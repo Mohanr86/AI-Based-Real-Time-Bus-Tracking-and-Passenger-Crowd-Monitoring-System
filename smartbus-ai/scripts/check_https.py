@@ -23,7 +23,9 @@ if (
 ):
     parser.error("Provide an HTTPS origin without credentials or path")
 context = ssl.create_default_context(cafile=args.ca)
-response = httpx.get(f"https://{url.netloc}/api/v1/buses/live", verify=context)
+response = httpx.get(
+    f"https://{url.netloc}/api/v1/buses/live", verify=context, timeout=120
+)
 response.raise_for_status()
 if not isinstance(response.json(), list):
     raise ValueError("The fleet endpoint must return a JSON array")

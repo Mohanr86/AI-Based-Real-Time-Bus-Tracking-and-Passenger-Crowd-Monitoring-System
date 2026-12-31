@@ -20,8 +20,16 @@ def now():
     return datetime.now(timezone.utc).timestamp()
 
 
+def database_url(value):
+    # Render supplies a generic PostgreSQL URL. This project ships psycopg 3.
+    scheme, sep, rest = value.partition("://")
+    if sep and scheme in ("postgres", "postgresql"):
+        return "postgresql+psycopg://" + rest
+    return value
+
+
 engine = create_engine(
-    os.getenv("DATABASE_URL", "sqlite:///smartbus.db"), pool_pre_ping=True
+    database_url(os.getenv("DATABASE_URL", "sqlite:///smartbus.db")), pool_pre_ping=True
 )
 if engine.dialect.name == "sqlite":
 
