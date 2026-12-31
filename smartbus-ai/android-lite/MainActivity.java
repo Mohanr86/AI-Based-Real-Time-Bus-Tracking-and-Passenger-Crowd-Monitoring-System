@@ -25,6 +25,15 @@ public final class MainActivity extends Activity {
         layout.setFitsSystemWindows(true);
         layout.setBackgroundColor(Color.WHITE);
         setContentView(layout);
+        open(layout, getPreferences(0).getString("origin", "https://smartbus.invalid"));
+    }
+
+    private void configure(LinearLayout layout) {
+        layout.removeAllViews();
+        if (page != null) {
+            page.destroy();
+            page = null;
+        }
         int pad = (int)(20 * getResources().getDisplayMetrics().density);
         layout.setPadding(pad, pad, pad, pad);
         TextView title = new TextView(this);
@@ -44,6 +53,15 @@ public final class MainActivity extends Activity {
         Button connect = new Button(this);
         connect.setText("Open SmartBus");
         layout.addView(connect);
+        Button demo = new Button(this);
+        demo.setText("Explore offline demo");
+        layout.addView(demo);
+        demo.setOnClickListener(v -> {
+            getPreferences(0).edit().remove("origin").apply();
+            layout.removeAllViews();
+            layout.setPadding(0,0,0,0);
+            open(layout, "https://smartbus.invalid");
+        });
         connect.setOnClickListener(v -> {
             try {
                 URI uri = URI.create(address.getText().toString().trim());
@@ -74,6 +92,10 @@ public final class MainActivity extends Activity {
         settings.setDomStorageEnabled(true);
         page.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                if (request.isForMainFrame() && request.getUrl().toString().equals(origin + "/connect")) {
+                    view.post(() -> configure(layout));
+                    return true;
+                }
                 return !request.getUrl().toString().startsWith(origin + "/");
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
@@ -82,6 +104,7 @@ public final class MainActivity extends Activity {
                 String path = u.getPath();
                 if (path.matches("/(api|ws)/.*")) return null;
                 String file = path.matches("/assets/[a-zA-Z0-9_.-]+") ? path.substring(1) : "index.html";
+                if ("/quick.html".equals(path) || "/quick.js".equals(path)) file = path.substring(1);
                 String mime = file.endsWith(".js") ? "application/javascript" :
                     file.endsWith(".css") ? "text/css" : "text/html";
                 try {
@@ -104,7 +127,7 @@ public final class MainActivity extends Activity {
                 }
             }
         });
-        page.loadUrl(origin + "/");
+        page.loadUrl(origin + "/quick.html");
     }
 
     private boolean locationAllowed() {

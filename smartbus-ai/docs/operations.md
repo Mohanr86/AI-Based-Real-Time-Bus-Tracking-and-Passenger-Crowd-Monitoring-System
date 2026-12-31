@@ -103,3 +103,9 @@ docker compose -f docker-compose.yml -f infrastructure/https.yml logs --tail 30 
 ```
 
 Caddy obtains and renews the public certificate and redirects HTTP to HTTPS. Keep the tls_data volume. With the project Python environment active, run `python scripts/check_https.py https://YOUR_HOSTNAME` from a separate network. Enter that same origin in the app after both checks pass. Do not enter localhost on a phone. The workspace smoke test used a local CA and loopback bindings, which are only suitable for local verification.
+
+### Lite 1.2 quick search
+
+On a new installation the APK opens an offline sample search. Try Central to Marina, swap the stops, or search for 21G. Expand a result to see arrivals or save it on this device. The demo is isolated from live services. Its example times are static. Tap Connect live to enter a trusted server origin. The app remembers the selected server and reopens quick search on the next launch. Change server returns to configuration, including an offline demo option. Map, sign in & driver tools opens the full dashboard. Only the dashboard uses phone location.
+
+Run `python scripts/quick_test.py` from smartbus-ai after building the APK. The test reads the packaged search assets into Chromium and exercises the demo and a test socket with synthetic data. The benchmark measures JavaScript filtering and DOM changes only. It excludes network latency, painting and Android startup.

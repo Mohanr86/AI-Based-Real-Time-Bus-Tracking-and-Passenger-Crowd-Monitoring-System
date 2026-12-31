@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#143b88" />
+    <title>SmartBus • Find a bus</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        background: #eff4fb;
+        margin: 0;
+        color: #132c53;
+        font:
+          15px system-ui,
+          sans-serif;
+      }
+      header {
+        background: linear-gradient(120deg, #112e71, #175bd1);
+        padding: 20px 16px 72px;
+        color: white;
+      }
+      main,
+      nav,
+      .hero {
+        max-width: 540px;
+        margin: auto;
+      }
+      nav,
+      .row,
+      summary {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      nav {
+        font-size: 20px;
+        font-weight: 800;
+      }
+      nav span {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+      }
+      a {
+        font-size: 14px;
+        color: inherit;
+        text-decoration: none;
+        font-weight: 650;
+        padding: 11px 0;
+      }
+      nav a {
+        background: #ffffff20;
+        padding: 11px 14px;
+        border-radius: 22px;
+      }
+      h1 {
+        font-size: 28px;
+        letter-spacing: -1px;
+        margin: 22px 0 6px;
+      }
+      #status {
+        font-size: 13px;
+        color: #dcedff;
+      }
+      main {
+        margin-top: -52px;
+        padding: 0 14px 32px;
+      }
+      section,
+      details {
+        background: white;
+        border: 1px solid #dde6f5;
+        border-radius: 18px;
+        box-shadow: 0 4px 14px #18366309;
+        margin-bottom: 12px;
+      }
+      section {
+        padding: 15px;
+      }
+      button,
+      input {
+        color: inherit;
+        font: inherit;
+        border: 0;
+        background: transparent;
+        min-width: 0;
+      }
+      button,
+      summary {
+        cursor: pointer;
+        touch-action: manipulation;
+      }
+      button {
+        min-height: 44px;
+        font-weight: 700;
+      }
+      button:active,
+      summary:active {
+        opacity: 0.68;
+      }
+      .tabs {
+        display: flex;
+        background: #edf2fc;
+        border-radius: 12px;
+        padding: 4px;
+        margin-bottom: 12px;
+      }
+      .tabs button {
+        flex: 1;
+        font-size: 14px;
+        color: #526585;
+        border-radius: 9px;
+      }
+      .tabs [aria-pressed="true"] {
+        background: #fff;
+        color: #114fbd;
+        box-shadow: 0 2px 6px #173d7817;
+      }
+      .field {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 10px 4px;
+        position: relative;
+      }
+      .field + .field {
+        border-top: 1px solid #e4eaf3;
+      }
+      .field label {
+        flex: 1;
+        color: #566987;
+        font-weight: 600;
+        font-size: 12px;
+      }
+      input {
+        display: block;
+        width: 100%;
+        font-size: 17px;
+        padding: 3px 0;
+        color: #142e55;
+        font-weight: 600;
+      }
+      input::placeholder {
+        color: #76849b;
+        font-weight: 400;
+      }
+      .dot {
+        width: 13px;
+        height: 13px;
+        border-radius: 50%;
+        border: 3px solid #008877;
+      }
+      .end {
+        border-color: #ed6c35;
+        border-radius: 4px;
+      }
+      #swap {
+        background: #e5efff;
+        color: #1553ba;
+        position: absolute;
+        right: 0;
+        top: 50%;
+        transform: translateY(-50%);
+        border-radius: 50%;
+        width: 44px;
+        font-size: 23px;
+      }
+      #pair {
+        position: relative;
+        padding-right: 49px;
+      }
+      #go {
+        background: #ffca49;
+        color: #342400;
+        width: 100%;
+        margin-top: 10px;
+        border-radius: 12px;
+        font-size: 16px;
+        height: 48px;
+      }
+      h2 {
+        font-size: 18px;
+        margin: 20px 0 14px;
+      }
+      .row button {
+        color: #1552ae;
+        font-size: 14px;
+      }
+      summary {
+        padding: 16px;
+        list-style: none;
+      }
+      summary::-webkit-details-marker {
+        display: none;
+      }
+      .badge {
+        padding: 10px 8px;
+        border-radius: 12px;
+        background: #e6efff;
+        color: #144eb1;
+        font-size: 17px;
+        font-weight: 800;
+        min-width: 55px;
+        text-align: center;
+      }
+      .info {
+        flex: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      small {
+        display: block;
+        color: #516786;
+        margin-top: 5px;
+        font-size: 13px;
+        line-height: 1.45;
+      }
+      .eta {
+        font-weight: 750;
+        text-align: right;
+        color: #087363;
+        font-size: 14px;
+        max-width: 30%;
+      }
+      details[open] {
+        border-color: #83aefb;
+      }
+      article {
+        padding: 0 18px 14px;
+      }
+      .stop {
+        display: flex;
+        position: relative;
+        justify-content: space-between;
+        padding: 12px 0 12px 23px;
+        font-size: 14px;
+        gap: 10px;
+      }
+      .stop:before {
+        content: "";
+        position: absolute;
+        left: 5px;
+        top: 0;
+        bottom: 0;
+        border-left: 2px solid #c6dafc;
+      }
+      .stop:after {
+        content: "";
+        position: absolute;
+        left: 0;
+        top: 16px;
+        border-radius: 50%;
+        height: 8px;
+        width: 8px;
+        border: 2px solid #5185d6;
+        background: white;
+      }
+      .next {
+        font-weight: 750;
+        color: #005c54;
+      }
+      .next:after {
+        background: #08aa90;
+        border-color: #08aa90;
+      }
+      .passed {
+        color: #687993;
+      }
+      .stop span {
+        white-space: nowrap;
+      }
+      article button,
+      #more {
+        color: #1856ba;
+      }
+      footer {
+        text-align: center;
+        margin-top: 22px;
+        color: #385580;
+      }
+      [hidden] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <nav>
+        <span
+          ><svg width="30" height="34" viewBox="0 0 30 34" aria-hidden="true">
+            <rect x="2" y="1" width="26" height="29" rx="7" fill="#ffcb48" />
+            <path stroke="#ffcb48" stroke-width="5" d="M7 28v5m16-5v5" />
+            <rect x="5" y="7" width="20" height="12" rx="3" fill="#123676" />
+            <path
+              stroke="#fff"
+              stroke-width="2"
+              d="M11 4h8M6 24h5m8 0h5"
+            /></svg
+          >SmartBus</span
+        ><a href="/connect" id="connect">Connect live</a>
+      </nav>
+      <div class="hero">
+        <h1>Where are you going?</h1>
+        <div id="status" role="status">Connecting…</div>
+      </div>
+    </header>
+    <main>
+      <section>
+        <div class="tabs">
+          <button id="between" aria-pressed="true">Between stops</button
+          ><button id="number" aria-pressed="false">Bus number</button>
+        </div>
+        <form id="finder">
+          <div id="pair">
+            <div class="field">
+              <i class="dot"></i
+              ><label
+                >From<input
+                  id="start"
+                  list="stops"
+                  placeholder="Boarding stop"
+                  autocomplete="off"
+              /></label>
+            </div>
+            <div class="field">
+              <i class="dot end"></i
+              ><label
+                >To<input
+                  id="end"
+                  list="stops"
+                  placeholder="Destination"
+                  autocomplete="off"
+              /></label>
+            </div>
+            <button type="button" id="swap" aria-label="Swap stops">⇅</button>
+          </div>
+          <datalist id="stops"></datalist>
+          <div class="field" id="single" hidden>
+            <label
+              >Bus or route<input
+                type="search"
+                id="query"
+                placeholder="Enter a number or route name"
+            /></label>
+          </div>
+          <button id="go">Find buses →</button>
+        </form>
+      </section>
+      <div class="row">
+        <h2 id="title">Services</h2>
+        <button id="saved" aria-pressed="false">☆ Saved</button>
+      </div>
+      <div id="results"></div>
+      <button hidden id="more">Show more buses</button>
+      <footer id="foot"></footer>
+    </main>
+    <script src="/quick.js"></script>
+  </body>
+</html>
