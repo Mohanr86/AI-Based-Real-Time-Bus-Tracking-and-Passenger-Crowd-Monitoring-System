@@ -22,6 +22,7 @@ jobs:
           cp -r android-pair /tmp/pair-client
           sed -i 's/package="org.smartbus.chennai.lite"/package="org.smartbus.chennai.passenger"/' /tmp/pair-client/AndroidManifest.xml
           sed -i 's|apk=../releases/SmartBus-Pair.apk|apk=/tmp/passenger.apk|' /tmp/pair-client/build.sh
+          python3 android-pair/test/fixture.py
           /tmp/pair-client/build.sh
       - uses: reactivecircus/android-emulator-runner@v2
         with:

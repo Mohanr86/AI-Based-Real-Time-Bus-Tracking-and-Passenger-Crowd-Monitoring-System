@@ -138,7 +138,7 @@ public final class MainActivity extends Activity {
             from.setText(to.getText()); to.setText(value);
         });
         button("Driver   ·   Start a trip",WHITE,BLUE,v->driverSetup());
-        text("Background alerts are available for SmartBus driver trips. MTC live tracking needs internet and depends on GPS coverage.",14,INK,false);
+        text("Choose a route and tap Arrival alert to watch your stop. MTC alerts need internet and live predictions.",14,INK,false);
         TextView source=text("MTC / CUMTA via https://reclaim.city · © OpenStreetMap contributors",14,INK,false);
         android.text.util.Linkify.addLinks(source,android.text.util.Linkify.WEB_URLS);
     }
@@ -210,6 +210,7 @@ public final class MainActivity extends Activity {
         title("MTC "+r.number);
         cityBack=back;
         button("Live route map",GOLD,INK,v->live("route",r.number,r.shape));
+        button("Arrival alert · Choose stop",BLUE,WHITE,v->chooseAlert(r));
         text("Select a reporting bus on the live map. Check its direction and GPS age. Positions may be estimated.",14,INK,false);
         text(r.ends(),18,INK,true);
         int n=r.stops.length;
@@ -229,6 +230,50 @@ public final class MainActivity extends Activity {
             Chennai.Stop s=r.stops[i];
             button((i+1)+".  "+s.name,WHITE,BLUE,v->live("stop",s.lat+","+s.lon,""));
         }
+    }
+
+    private Intent pendingAlert;
+
+    private void chooseAlert(Chennai.Route route){
+        String[] items=new String[route.stops.length];
+        for(int i=0;i<items.length;i++)items[i]=(i+1)+". "+route.stops[i].name;
+        new AlertDialog.Builder(this).setTitle("Select your stop · "+route.number)
+            .setItems(items,(dialog,index)->{
+                Chennai.Stop s=route.stops[index];
+                String label=route.number+" · "+s.name;
+                new AlertDialog.Builder(this).setTitle(label)
+                    .setMessage("Alert me when the next bus toward "+route.stops[items.length-1].name+
+                        " is predicted within 5 minutes. Checks live data for up to 90 minutes, even after closing this screen. Uses mobile data and battery. Replaces any active MTC alert.")
+                    .setNegativeButton("Cancel",null)
+                    .setPositiveButton("Start alert",(d,w)->{
+                        pendingAlert=new Intent(this,MtcWatch.class).putExtra("label",label)
+                            .putExtra("code",route.shape.substring(4)).putExtra("index",index)
+                            .putExtra("key",s.key).putExtra("lat",s.lat).putExtra("lon",s.lon);
+                        if(Build.VERSION.SDK_INT>=33 && !allowed(Manifest.permission.POST_NOTIFICATIONS))
+                            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},3);
+                        else startAlert();
+                    }).show();
+            }).setNegativeButton("Cancel",null).show();
+    }
+
+    private void startAlert(){
+        Intent intent=pendingAlert;
+        pendingAlert=null;
+        if(intent==null)return;
+        NotificationManager manager=getSystemService(NotificationManager.class);
+        if(!manager.areNotificationsEnabled() || (Build.VERSION.SDK_INT>=26 &&
+            (manager.getNotificationChannel(Journey.ALERTS).getImportance()==NotificationManager.IMPORTANCE_NONE ||
+             manager.getNotificationChannel(Journey.TRACK).getImportance()==NotificationManager.IMPORTANCE_NONE))){
+            new AlertDialog.Builder(this).setTitle("Allow notifications")
+                .setMessage("Enable Active trip and Bus approaching notifications, then select your stop again.")
+                .setPositiveButton("Settings",(d,w)->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName()))))
+                .setNegativeButton("Cancel",null).show();
+            return;
+        }
+        try{
+            if(Build.VERSION.SDK_INT>=26)startForegroundService(intent);else startService(intent);
+            notice("Watching "+intent.getStringExtra("label")+" · Stop from notifications");
+        }catch(RuntimeException e){notice("Android could not start the alert. Please try again.");}
     }
 
     private void driverSetup() {
@@ -490,6 +535,7 @@ public final class MainActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int id,String[] permissions,int[] results) {
         super.onRequestPermissionsResult(id,permissions,results);
+        if(id==3){startAlert();return;}
         if ((id==1 && allowed(Manifest.permission.ACCESS_FINE_LOCATION)) ||
             (id==2 && allowed(Manifest.permission.POST_NOTIFICATIONS))) begin();
         else permissionsHelp();

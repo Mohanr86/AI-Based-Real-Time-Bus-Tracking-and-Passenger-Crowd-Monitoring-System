@@ -55,8 +55,8 @@ def click(item):
     shell("input", "tap", str((x + endx) // 2), str((y + endy) // 2))
 
 
-def note(expected):
-    for _ in range(30):
+def note(expected, attempts=30):
+    for _ in range(attempts):
         lines = shell("dumpsys", "notification", "--noredact")
         if expected in lines:
             print("Verified", expected, flush=True)
@@ -88,6 +88,38 @@ try:
         if "mInputShown=true" in shell("dumpsys", "input_method"):
             shell("input", "keyevent", "4")
 
+    fill("Bus number", "21G")
+    find("Island Ground", retry="Search Chennai MTC")
+    find("Live route map", retry="Island Ground")
+    def start_watch():
+        find("Select your stop", retry="Arrival alert")
+        find("Start alert", retry="^2. High Court")
+        tap("Start alert")
+        shell("input", "keyevent", "3")
+
+    start_watch()
+    for _ in range(45):
+        status=shell("dumpsys","notification","--noredact")
+        if any(label in status for label in ("Waiting for a live prediction","min away","MTC bus nearby")):
+            print("::notice::Live MTC data parsed in background on Android")
+            break
+        time.sleep(1)
+    else:
+        raise AssertionError("No MTC response "+str([line.strip()[:130] for line in status.splitlines() if "android.text=" in line][:3]))
+
+    shell("am", "force-stop", driver)
+    launch(rider)
+    fill("Bus number", "21G")
+    find("Island Ground", retry="Search Chennai MTC")
+    find("Live route map", retry="Island Ground")
+    start_watch()
+    note("About 6 min away")
+    shell("am","kill",rider)
+    note("MTC bus nearby",45)
+    note("High Court")
+    print("::notice::Background MTC threshold notification passed with timed test data")
+    shell("am", "force-stop", rider)
+    launch(driver)
     fill("Bus number", "21G")
     find("Island Ground", retry="Search Chennai MTC")
     find("Live route map", retry="Island Ground")

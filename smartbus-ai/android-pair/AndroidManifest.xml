@@ -1,15 +1,17 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="org.smartbus.chennai.lite" android:versionCode="9" android:versionName="5.0">
+    package="org.smartbus.chennai.lite" android:versionCode="10" android:versionName="5.1">
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <application android:label="SmartBus" android:allowBackup="false" android:usesCleartextTraffic="false"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity android:name="org.smartbus.chennai.lite.MtcMapActivity" android:exported="false" android:configChanges="orientation|screenSize"/>
+        <service android:name="org.smartbus.chennai.lite.MtcWatch" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="dataSync"/>
         <service android:name="org.smartbus.chennai.lite.Journey" android:exported="false" android:foregroundServiceType="location"/>
         <activity android:name="org.smartbus.chennai.lite.MainActivity" android:exported="true" android:launchMode="singleTop">
             <intent-filter>
