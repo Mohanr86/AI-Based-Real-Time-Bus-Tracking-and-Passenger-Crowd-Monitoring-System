@@ -1,0 +1,12 @@
+name: Check Chennai map integration
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  map:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v6
+      - run: pip install playwright && playwright install chromium
+      - run: python smartbus-ai/scripts/test_chennai_site.py
