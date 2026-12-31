@@ -1,6 +1,6 @@
-# SmartBus Live · Android 5.0
+# SmartBus Live · Android 5.1
 
-[Download the test APK](../releases/SmartBus-Pair.apk) on Android 7 or newer. It updates SmartBus 4.0 in place.
+[Download the test APK](../releases/SmartBus-Pair.apk) on Android 7 or newer. It updates SmartBus 5.0 in place.
 
 ## Chennai MTC
 
@@ -8,7 +8,13 @@
 2. Choose the direction using the destination, via stop and stop count. The numbered route preview is static. Tap a stop below it to check live arrivals near that pin.
 3. Choose **Live route map** and select a bus under **Live on this route**. Check its destination, service status and last update. The provider can show both directions, estimated positions, parked vehicles or no reports. Use **Browser** if the Android WebView lacks WebGL or the map fails to load.
 
-The APK includes an offline snapshot of 1,121 numbers, 3,930 stop patterns and 5,438 stops. It does not require a cooperating driver, a server address, GPS permission or a trip code for MTC. Search stays on the phone. Preview tiles contact OpenStreetMap. Opening the hosted map sends the route and variant or public stop coordinates to maps.reclaim.city. An internet connection is required for tiles and live information. This community integration is independent of MTC. Background alerts only apply to SmartBus driver trips.
+The APK includes an offline snapshot of 1,121 numbers, 3,930 stop patterns and 5,438 stops. It does not require a cooperating driver, a server address, GPS permission or a trip code for MTC. Search stays on the phone. Preview tiles contact OpenStreetMap. Opening the hosted map sends the route and variant or public stop coordinates to maps.reclaim.city. An internet connection is required for tiles and live information. This community integration is independent of MTC.
+
+### Background MTC arrival alert
+
+On the route details screen, tap **Arrival alert · Choose stop**, select the stop in your direction of travel and tap **Start alert**. Allow notifications. You can leave the app, dismiss it from Recents or lock the phone. The ongoing notification shows the latest estimate or indicates that predictions are unavailable. Use **Stop alert** to cancel. A new MTC watch replaces the previous one.
+
+The watch runs for up to 90 minutes. It checks Reclaim Chennai’s live map data every 30 seconds, using mobile data and battery. Stop matching happens on the phone using the provider’s current stop list. The first fresh prediction within five minutes for this route variant triggers a single notification and ends the watch. The clock is based on provider ETA and GPS time. It does not measure your distance from a vehicle. Some buses lack predictions. Connectivity loss, battery restrictions, muted notifications or an inaccurate phone clock can delay or prevent an alert. Android Force stop, stopping the active app through system controls, process termination and reboot end the watch. Start a new alert afterward.
 
 ### Data and code
 

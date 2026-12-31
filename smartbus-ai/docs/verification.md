@@ -74,3 +74,9 @@ python3 test/map_test.py
 All 3,930 patterns resolved to geometry. Tests covered 3,724 shapes, directional intermediate stop queries, 21G distance, preview road display, the pin editor, tracking and stale markers.
 
 The [Android 15 emulator run](https://github.com/Mohanr86/AI-Based-Real-Time-Bus-Tracking-and-Passenger-Crowd-Monitoring-System/actions/runs/53002447564) passed number and stop searches, opened the hosted map activity and checked the existing SmartBus paired trip with synthetic GPS and background notification on two isolated app installations. Hosted page contents were tested separately in Chromium.
+
+## SmartBus Live 5.1 MTC alerts
+
+The [Android 15 emulator test](https://github.com/Mohanr86/AI-Based-Real-Time-Bus-Tracking-and-Passenger-Crowd-Monitoring-System/actions/runs/53004126986) selected High Court on 21G, left the app and checked background processing of the live map feed. A disposable second app received a timed forecast changing from 330 to 290 seconds and posted the nearby notification in the background. The test fixture is excluded from the distributed APK. The [live provider check](https://github.com/Mohanr86/AI-Based-Real-Time-Bus-Tracking-and-Passenger-Crowd-Monitoring-System/actions/runs/53003331722) confirmed format 2 and the first two stops on working 115.
+
+ArrivalTest passed with org.json 20250517 and Java assertions enabled. Catalogue, paired-trip logic and APK map regression checks passed. No physical phone, real-world boarding, swipe-away or extended idle-mode test was performed.

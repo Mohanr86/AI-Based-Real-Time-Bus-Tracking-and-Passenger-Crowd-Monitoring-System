@@ -1,8 +1,10 @@
 # SmartBus AI
 
-## SmartBus Live 5.0
+## SmartBus Live 5.1
 
 [Download the Android APK](smartbus-ai/releases/SmartBus-Pair.apk) and choose **Search Chennai MTC**. Enter a bus number such as 21G or two stops in travel order. Select a direction and open **Live route map** to see reports from [Reclaim Chennai](https://reclaim.city). Route search works offline. Live coverage depends on the provider and the bus.
+
+Choose **Arrival alert · Choose stop** for a one-time notification when a reporting MTC bus is predicted within five minutes. Android keeps the watch active in the background for up to 90 minutes.
 
 The separate **SmartBus drivers** option supports volunteer GPS sharing, stop ETAs and background proximity alerts. [Search, tracking and privacy](smartbus-ai/docs/pair.md).
 
