@@ -23,6 +23,8 @@ def find(pattern):
             if re.search(pattern, node.get("text", "")) or re.search(pattern,node.get("content-desc","")):
                 return node
         time.sleep(0.5)
+    items=[(n.get("package"), n.get("text","")[:60],n.get("content-desc","")) for n in root.iter("node") if n.get("text") or n.get("content-desc")]
+    print("::notice::Window "+repr(items[:16]))
     raise AssertionError("Missing UI element " + pattern)
 
 
@@ -52,6 +54,9 @@ rider = "org.smartbus.chennai.passenger"
 try:
     adb("install","-g","releases/SmartBus-Pair.apk")
     adb("install","-g","/tmp/passenger.apk")
+    shell("input","keyevent","KEYCODE_WAKEUP")
+    shell("wm","dismiss-keyguard")
+    shell("settings","put","secure","show_ime_with_hard_keyboard","0")
     shell("cmd","location","set-location-enabled","true")
     launch(driver)
     def fill(label,value):
@@ -61,7 +66,7 @@ try:
         if "mInputShown=true" in shell("dumpsys","input_method"):
             shell("input","keyevent","4")
 
-    tap("Driver.*Start")
+    tap("(?i)driver.*start")
     fill("Bus number","21G")
     fill("From stop","Central")
     fill("Via stops","Museum")
@@ -70,6 +75,12 @@ try:
     time.sleep(1)
     adb("emu","geo","fix","80.0000","13.0000")
     note("GPS sharing active")
+    import threading
+    def drive():
+        while True:
+            adb("emu","geo","fix","80.0000","13.0000")
+            time.sleep(3)
+    threading.Thread(target=drive,daemon=True).start()
     launch(rider)
     fill("Bus number","21G")
     tap("Find buses")
@@ -79,7 +90,7 @@ try:
     shell("input","keyevent","KEYCODE_MOVE_END")
     for _ in range(3):
         shell("input","keyevent","KEYCODE_DEL")
-    shell("input","keyevent","4")
+    if "mInputShown=true" in shell("dumpsys","input_method"): shell("input","keyevent","4")
     fill("From stop","Museum")
     fill("To stop","Marina")
     tap("Find buses")
