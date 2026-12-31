@@ -2,7 +2,7 @@
 import urllib.request, json, time
 
 def read(path):
-    request = urllib.request.Request("https://maps.reclaim.city/mapsv2/"+path,headers={"User-Agent":"SmartBusLive/5.2 (org.smartbus.chennai.lite)"})
+    request = urllib.request.Request("https://maps.reclaim.city/mapsv2/"+path,headers={"User-Agent":"SmartBusLive/5.3 (org.smartbus.chennai.lite)"})
     with urllib.request.urlopen(request,timeout=20) as response:
         return json.load(response)
 

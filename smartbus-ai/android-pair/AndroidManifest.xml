@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="org.smartbus.chennai.lite" android:versionCode="11" android:versionName="5.2">
+    package="org.smartbus.chennai.lite" android:versionCode="12" android:versionName="5.3">
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
@@ -10,6 +10,7 @@
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <application android:label="SmartBus" android:allowBackup="false" android:usesCleartextTraffic="false"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name="org.smartbus.chennai.lite.TimelineActivity" android:exported="false" android:launchMode="singleTop"/>
         <activity android:name="org.smartbus.chennai.lite.MtcMapActivity" android:exported="false" android:configChanges="orientation|screenSize"/>
         <service android:name="org.smartbus.chennai.lite.MtcWatch" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="dataSync"/>
         <service android:name="org.smartbus.chennai.lite.Journey" android:exported="false" android:foregroundServiceType="location"/>

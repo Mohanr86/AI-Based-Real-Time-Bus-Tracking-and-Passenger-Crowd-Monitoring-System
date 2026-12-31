@@ -16,7 +16,11 @@ public final class MtcWatch extends Service {
     private final ScheduledExecutorService worker=Executors.newSingleThreadScheduledExecutor();
     private ScheduledFuture<?> job;
     private PowerManager.WakeLock wake;
-    private String label,vehicle;
+    static MtcWatch active;
+    String label,vehicle;
+    Timeline timeline;
+    String status;
+    boolean fresh;
     private int generation;
     private long deadline;
     private NotificationManager manager;
@@ -32,7 +36,11 @@ public final class MtcWatch extends Service {
         if(vehicle!=null){
             android.net.Uri uri=android.net.Uri.parse("https://maps.reclaim.city/mapsv2/").buildUpon()
                 .appendQueryParameter("bus",vehicle).build();
-            b.setContentIntent(PendingIntent.getActivity(this,732,new Intent(this,MtcMapActivity.class).setData(uri),flags));
+            PendingIntent map=PendingIntent.getActivity(this,732,new Intent(this,MtcMapActivity.class).setData(uri),flags);
+            if(!alert){
+                b.setContentIntent(PendingIntent.getActivity(this,733,new Intent(this,TimelineActivity.class),flags));
+                b.addAction(android.R.drawable.ic_dialog_map,"Live map",map);
+            }else b.setContentIntent(map);
         }
         if(!alert)b.addAction(android.R.drawable.ic_delete,"Stop alert",PendingIntent.getService(
             this,731,new Intent(this,MtcWatch.class).setAction("STOP"),flags));
@@ -49,7 +57,11 @@ public final class MtcWatch extends Service {
         manager=getSystemService(NotificationManager.class);
         label=intent.getStringExtra("label");
         vehicle=intent.getStringExtra("vehicle");
-        deadline=SystemClock.elapsedRealtime()+LIMIT;
+        active=vehicle==null?null:this;
+        timeline=null;
+        fresh=false;
+        status="Loading route…";
+        deadline=vehicle==null?SystemClock.elapsedRealtime()+LIMIT:Long.MAX_VALUE;
         try {
             startForeground(STATUS,message(label,"Checking live arrivals…",false));
         } catch(RuntimeException unavailable){
@@ -61,10 +73,10 @@ public final class MtcWatch extends Service {
         main.removeCallbacksAndMessages(null);
         if(wake==null)wake=getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"SmartBus:MtcWatch");
         if(wake.isHeld())wake.release();
-        wake.acquire(LIMIT);
+        if(vehicle==null)wake.acquire(LIMIT);else wake.acquire();
         int token=++generation;
         final String target=vehicle;
-        main.postDelayed(()->finishWatch("Watch expired","90-minute tracking period ended."),LIMIT);
+        if(target==null)main.postDelayed(()->finishWatch("Watch expired","90-minute tracking period ended."),LIMIT);
         job=worker.scheduleWithFixedDelay(new Runnable(){
             int index=-1;
             java.util.List<Chennai.Stop> stops;
@@ -76,6 +88,11 @@ public final class MtcWatch extends Service {
                     if(stops==null){
                         stops=loadStops(code);
                         index=resolve(stops,intent);
+                        if(target!=null && index>=0)post(token,()->timeline=new Timeline(stops,index));
+                    }
+                    if(index<0){
+                        post(token,()->finishWatch("Stop unavailable","Recheck your MTC route and direction."));
+                        return;
                     }
                     if(target!=null){
                         JSONObject feed=fetch();
@@ -92,27 +109,36 @@ public final class MtcWatch extends Service {
                             boolean ring=!alerted && arrival!=null && arrival-now<=MtcArrival.NEAR;
                             alerted|=ring;
                             post(token,()->{
+                                timeline.accept(bus);
+                                fresh=true;
+                                status=body;
+                                if(timeline.reached){
+                                    finishWatch("Destination reached","The bus reached "+stops.get(index).name);
+                                    return;
+                                }
                                 manager.notify(STATUS,message(label,body,false));
                                 if(ring)manager.notify(ALERT,message("MTC bus nearby",label+" · Within 5 min of "+stops.get(index).name,true));
                             });
                             return;
                         }
-                        post(token,()->manager.notify(STATUS,message(label,"No fresh GPS for this bus on this route · retrying",false)));
-                        return;
-                    }
-                    if(index<0){
-                        post(token,()->finishWatch("Stop unavailable","Recheck your MTC route and direction."));
+                        post(token,()->unavailable("No fresh GPS for this bus on this route · retrying"));
                         return;
                     }
                     JSONObject data=fetch();
                     long seconds=MtcArrival.earliest(data,code,index,System.currentTimeMillis()/1000);
                     post(token,()->update(seconds));
                 }catch(Exception unavailable){
-                    post(token,()->manager.notify(STATUS,message(label,"Live data unavailable · retrying",false)));
+                    post(token,()->unavailable("Live data unavailable · retrying"));
                 }
             }
         },0,30,TimeUnit.SECONDS);
         return START_NOT_STICKY;
+    }
+
+    private void unavailable(String text){
+        fresh=false;
+        status=text;
+        manager.notify(STATUS,message(label,text,false));
     }
 
     private void post(int token,Runnable action){
@@ -139,7 +165,7 @@ public final class MtcWatch extends Service {
         c.setConnectTimeout(12000);
         c.setReadTimeout(20000);
         c.setInstanceFollowRedirects(false);
-        c.setRequestProperty("User-Agent","SmartBusLive/5.2 (org.smartbus.chennai.lite)");
+        c.setRequestProperty("User-Agent","SmartBusLive/5.3 (org.smartbus.chennai.lite)");
         if(c.getResponseCode()!=200){c.disconnect();throw new IOException("Map unavailable");}
         return new BufferedReader(new InputStreamReader(c.getInputStream(),"UTF-8"));
     }
@@ -206,14 +232,16 @@ public final class MtcWatch extends Service {
     }
 
     private void end(){
+        if(active==this)active=null;
         generation++;
         if(job!=null)job.cancel(true);
         main.removeCallbacksAndMessages(null);
         stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();
     }
-    @Override public void onTimeout(int id,int type){end();}
+    @Override public void onTimeout(int id,int type){finishWatch("Tracking paused","Android background time limit reached. Open SmartBus to resume.");}
     @Override public void onDestroy(){
+        if(active==this)active=null;
         generation++;
         main.removeCallbacksAndMessages(null);
         worker.shutdownNow();

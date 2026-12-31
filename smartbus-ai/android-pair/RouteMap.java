@@ -18,7 +18,7 @@ final class RouteMap extends WebView {
         getSettings().setAllowFileAccess(false);
         getSettings().setAllowContentAccess(false);
         getSettings().setJavaScriptEnabled(true);
-        getSettings().setUserAgentString(getSettings().getUserAgentString()+" SmartBusLive/5.2 (org.smartbus.chennai.lite)");
+        getSettings().setUserAgentString(getSettings().getUserAgentString()+" SmartBusLive/5.3 (org.smartbus.chennai.lite)");
         JSONArray labels=new JSONArray(), points=new JSONArray();
         for(int i=0;i<names.length;i++) {
             labels.put(names[i]);

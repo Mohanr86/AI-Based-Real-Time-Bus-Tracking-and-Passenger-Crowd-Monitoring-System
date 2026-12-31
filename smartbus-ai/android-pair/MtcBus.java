@@ -19,7 +19,7 @@ final class MtcBus {
         for(int j=0;j+1<pairs.length();j+=2){
             int index=pairs.optInt(j,-1),delta=pairs.optInt(j+1,-1);
             long eta=fix+delta;
-            if(index>=0 && delta>=0 && eta>=now && eta<=now+5400)times.put(index,eta);
+            if(index>=0 && delta>=0 && eta>=now && eta<=now+86400)times.put(index,eta);
         }
     }
 

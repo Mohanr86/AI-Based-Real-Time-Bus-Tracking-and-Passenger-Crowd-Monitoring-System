@@ -127,6 +127,7 @@ public final class MainActivity extends Activity {
         requesting=false;
         driver=false;
         title("Where’s my bus?");
+        if(MtcWatch.active!=null)button("Live timeline",BLUE,WHITE,v->startActivity(new Intent(this,TimelineActivity.class)));
         text("Bus number or two stops",17,INK,true);
         number=field("Bus number");
         from=field("From stop");
@@ -260,12 +261,25 @@ public final class MainActivity extends Activity {
                     if(rows.length==0)picker.setMessage("No fresh GPS reports for this direction. Try another route variant or refresh later.");
                     else picker.setItems(rows,(d,i)->{
                         String id=buses.get(i).id;
-                        new AlertDialog.Builder(this).setTitle("Follow "+route.number+" · "+id)
-                            .setMessage("Track this bus for up to 90 minutes, even with the app closed. Uses mobile data and battery. Replaces the current MTC watch. Tap the notification to open the live map.")
-                            .setPositiveButton("Follow bus",(dialog,w)->requestWatch(new Intent(this,MtcWatch.class)
-                                .putExtra("code",code).putExtra("vehicle",id).putExtra("label",route.number+" · "+id)))
-                            .setNeutralButton("Add stop alert",(dialog,w)->chooseAlert(route,id))
-                            .setNegativeButton("Cancel",null).show();
+                        MtcBus selected=buses.get(i);
+                        int first=Math.max(0,(int)Math.ceil(Timeline.project(stops,selected)-0.08));
+                        if(first>=stops.size()){notice("No upcoming stops available");return;}
+                        String[] options=new String[stops.size()-first];
+                        for(int n=first;n<stops.size();n++){
+                            Long eta=selected.times.get(n);
+                            options[n-first]=(n+1)+". "+stops.get(n).name+(eta==null?"":"  ·  "+MtcBus.clock(eta).substring(0,5));
+                        }
+                        new AlertDialog.Builder(this).setTitle("Destination · "+id)
+                            .setItems(options,(d2,row)->{
+                                int index=first+row;
+                                Chennai.Stop s=stops.get(index);
+                                new AlertDialog.Builder(this).setTitle("To "+s.name)
+                                    .setMessage("Follow "+id+" until the bus reaches this stop. Includes a five-minute alert when predictions are available. Uses mobile data and battery and replaces your current MTC watch.")
+                                    .setPositiveButton("Follow bus",(dialog,w)->requestWatch(new Intent(this,MtcWatch.class)
+                                        .putExtra("code",code).putExtra("vehicle",id).putExtra("label",route.number+" · "+id)
+                                        .putExtra("index",index).putExtra("key",s.key).putExtra("lat",s.lat).putExtra("lon",s.lon)))
+                                    .setNegativeButton("Cancel",null).show();
+                            }).setNegativeButton("Cancel",null).show();
                     });
                     picker.show();
                 });
@@ -323,7 +337,8 @@ public final class MainActivity extends Activity {
         }
         try{
             if(Build.VERSION.SDK_INT>=26)startForegroundService(intent);else startService(intent);
-            notice("Watching "+intent.getStringExtra("label")+" · Stop from notifications");
+            if(intent.hasExtra("vehicle") && intent.getStringExtra("vehicle")!=null)startActivity(new Intent(this,TimelineActivity.class));
+            else notice("Watching "+intent.getStringExtra("label")+" · Stop from notifications");
         }catch(RuntimeException e){notice("Android could not start the alert. Please try again.");}
     }
 
