@@ -57,6 +57,157 @@ el("finder").onsubmit = (event) => {
   filter();
   el("title").scrollIntoView({ block: "nearest" });
 };
+let reminder = null;
+const clock = (seconds) =>
+  new Date(seconds * 1000).toLocaleString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "numeric",
+    month: "short",
+    hour: "numeric",
+    minute: "2-digit",
+  }) + " IST";
+function serviceState(b) {
+  if (b.cached) return "Offline · Route only";
+  if (sample && !b.preview) return "Sample service";
+  if (!b.trip) {
+    if (!b.scheduled_departure) return "No confirmed departure";
+    return (
+      (b.scheduled_departure < Date.now() / 1000
+        ? "Start unconfirmed · Scheduled "
+        : "Scheduled ") + clock(b.scheduled_departure)
+    );
+  }
+  if (!b.online) return "Trip started · Waiting for fresh GPS";
+  const speed = b.location?.speed;
+  if (speed == null) return "GPS active · Speed unknown";
+  return speed >= 3
+    ? "Moving · " + Math.round(speed) + " km/h"
+    : speed === 0
+      ? "Stopped"
+      : "Moving slowly";
+}
+function whereabouts(b) {
+  const panel = node("div", serviceState(b), "trackInfo");
+  const next = b.stops.find((s) => !s.passed);
+  if (b.online && next && next.meters != null && b.location?.offset <= 300) {
+    panel.append(
+      node(
+        "small",
+        next.meters <= 30
+          ? "Near " + next.name
+          : "Next · " +
+              next.name +
+              " · " +
+              (next.meters / 1000).toFixed(1) +
+              " km away",
+      ),
+    );
+  }
+  if (b.location && !sample) {
+    panel.append(
+      node(
+        "small",
+        "Last GPS · " +
+          clock(b.location.ts) +
+          " · " +
+          b.location.lat.toFixed(5) +
+          ", " +
+          b.location.lon.toFixed(5),
+      ),
+    );
+  }
+  return panel;
+}
+function checkReminder() {
+  const box = el("alertBox");
+  box.hidden = !reminder;
+  if (!reminder) return;
+  const b = buses.find((bus) => bus.id === reminder.bus);
+  const stop = b?.stops[reminder.index];
+  let text = "Waiting for fresh GPS";
+  let due = false;
+  if (b && !b.cached) {
+    if (reminder.trip && reminder.trip !== b.trip) text = "This trip has ended";
+    else if (!stop || stop.name !== reminder.name)
+      text = "Route changed · Select your stop again";
+    else if (!b.trip) text = serviceState(b);
+    else {
+      reminder.trip = b.trip;
+      if (b.online && stop.passed) text = "Bus has passed your stop";
+      else if (b.online && stop.eta != null) {
+        due = stop.eta <= 300;
+        text =
+          (due ? "Get ready · " : "Estimated arrival · ") +
+          (stop.eta < 60 ? "Due now" : minutes(stop));
+      } else if (b.online) text = "Arrival time unavailable";
+    }
+  }
+  box.classList.toggle("due", due);
+  const message =
+    (sample ? "Demo · " : "") +
+    reminder.number +
+    " at " +
+    reminder.name +
+    " · " +
+    text;
+  if (el("message").textContent !== message)
+    el("message").textContent = message;
+}
+el("cancel").onclick = () => {
+  reminder = null;
+  checkReminder();
+};
+function watchStop(b, index) {
+  reminder = {
+    bus: b.id,
+    trip: b.trip,
+    index,
+    name: b.stops[index].name,
+    number: b.number,
+  };
+  checkReminder();
+  el("alertBox").scrollIntoView({ block: "nearest" });
+}
+function demoControls(b, board) {
+  const steps = [
+    "Preview departure",
+    "Start demo bus",
+    "Approach my stop",
+    "Pass my stop",
+    "Reset demo",
+  ];
+  const button = node("button", steps[b.preview || 0], "notify");
+  button.onclick = () => {
+    if (b.preview === 4) {
+      location.reload();
+      return;
+    }
+    if (!b.preview) {
+      b.simBoard = board;
+      b.scheduled_departure = Date.now() / 1000 + 600;
+    }
+    b.preview = (b.preview || 0) + 1;
+    b.online = b.preview > 1;
+    b.trip = b.online ? "demo" : null;
+    b.location = b.online ? { speed: 24, offset: 0 } : null;
+    b.stops.forEach((s, i) => {
+      s.passed = b.online && i < b.simBoard + Number(b.preview === 4);
+      s.eta =
+        s.passed || !b.online
+          ? null
+          : Math.max(
+              0,
+              (b.preview === 2 ? 480 : b.preview === 3 ? 180 : -60) +
+                (i - b.simBoard) * 360,
+            );
+      s.meters = s.eta == null ? null : Math.round((s.eta * 24) / 3.6);
+    });
+    if (b.preview === 1) watchStop(b, board);
+    render();
+  };
+  return button;
+}
+
 function timeline(b, board, dest) {
   const article = node("article", "");
   const save = node(
@@ -70,6 +221,17 @@ function timeline(b, board, dest) {
     render();
   };
   article.append(save);
+  if (sample) article.append(demoControls(b, board));
+  else if (!b.cached && board >= 0 && (b.trip || b.scheduled_departure)) {
+    const button = node(
+      "button",
+      "5 min alert · " + b.stops[board].name,
+      "notify",
+    );
+    button.onclick = () => watchStop(b, board);
+    article.append(button);
+  }
+  if (!sample || b.preview) article.append(whereabouts(b));
   b.stops.forEach((stop, i) => {
     const row = node(
       "div",
@@ -83,6 +245,7 @@ function timeline(b, board, dest) {
   return article;
 }
 function render() {
+  checkReminder();
   const from = clean(el("start").value),
     to = clean(el("end").value),
     q = clean(el("query").value);
@@ -93,6 +256,8 @@ function render() {
     let board = b.stops.findIndex(
       (s) => !s.passed && (byNumber || s.lookup.includes(from)),
     );
+    if (b.preview && (byNumber || b.stops[b.simBoard].lookup.includes(from)))
+      board = b.simBoard;
     if (board < 0 && !byNumber && (from || to)) continue;
     const dest =
       !byNumber && to
@@ -119,6 +284,7 @@ function render() {
     info.append(
       node("small", b.line + " · " + (b.crowd || "Unknown") + " crowd"),
     );
+    if (!sample || b.preview) info.append(node("small", serviceState(b)));
     const time = node(
       "div",
       b.cached
@@ -127,7 +293,9 @@ function render() {
           ? minutes(b.stops[board])
           : b.trip
             ? "Offline"
-            : "Off duty",
+            : b.scheduled_departure
+              ? "Planned"
+              : "Off duty",
       "eta",
     );
     time.append(node("small", "Stops ⌄"));
@@ -210,7 +378,9 @@ if (sample) {
     clearTimeout(timer);
     if (document.hidden) return;
     const ws = (socket = new WebSocket(
-      "wss://" + location.host + "/ws/buses/live",
+      (location.protocol === "https:" ? "wss://" : "ws://") +
+        location.host +
+        "/ws/buses/live",
     ));
     let watchdog;
     function reset() {

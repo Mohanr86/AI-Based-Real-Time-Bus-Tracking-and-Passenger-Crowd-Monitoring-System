@@ -48,6 +48,17 @@ with sync_playwright() as p:
     page.click("summary")
     assert page.locator(".stop").count() == 4
     page.screenshot(path="docs/screenshots/stops.png")
+    page.click(".notify")
+    assert "Scheduled" in page.inner_text("#message")
+    page.click(".notify")
+    assert "Moving" in page.inner_text(".trackInfo")
+    assert "8 min" in page.inner_text("#message")
+    page.click(".notify")
+    assert "Get ready" in page.inner_text("#message")
+    page.screenshot(path="docs/screenshots/boarding.png", full_page=True)
+    page.click(".notify")
+    assert "passed" in page.inner_text("#message")
+    page.click("#cancel")
     for w in [320, 360, 412]:
         page.set_viewport_size({"width": w, "height": 780})
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -84,13 +95,21 @@ with sync_playwright() as p:
     page.route_web_socket(
         "**/ws/buses/live",
         lambda ws: ws.send(
-            '[{"id":1,"line":"Town","number":"42","online":true,"crowd":"Low","stops":[{"name":"A","eta":60},{"name":"B","eta":120}]}]'
+            '[{"id":1,"line":"Town","number":"42","trip":7,"location":{"lat":13,"lon":80,"ts":1700000000,"speed":16,"offset":0},"online":true,"crowd":"Low","stops":[{"name":"A","eta":60},{"name":"B","eta":120}]}]'
         ),
     )
     page.goto("https://live.invalid/quick.html")
     page.get_by_text("42", exact=True).wait_for()
     assert "Connected" in page.inner_text("#status")
     assert page.evaluate("JSON.parse(localStorage.routes)[0].stops[0]") == {"name": "A"}
+    page.click("summary")
+    page.click(".notify")
+    assert "Get ready" in page.inner_text("#message")
+    page.evaluate("buses[0].online=false;render()")
+    assert "Waiting" in page.inner_text("#message")
+    page.evaluate("buses[0].trip=8;render()")
+    assert "ended" in page.inner_text("#message")
+    page.click("#cancel")
     times = page.evaluate("""() => {
       update(Array.from({length:1000}, (_, id) => ({id,number:String(id),line:'Bus',online:true,
         stops:Array.from({length:20},(_,i)=>({name:'Stop '+i,eta:i*120}))})));

@@ -94,6 +94,7 @@ def test_supervision_and_privacy():
         plan = dict(bus=b["id"], departure=ts + 60, arrival=ts + 500)
         schedule = request("admin/schedules", plan)
         request("admin/schedules", plan, status=409)
+        assert request("buses/live")[0]["scheduled_departure"] == plan["departure"]
         rider = login("rider")
         driver = login("driver")
         use(rider)
@@ -105,6 +106,9 @@ def test_supervision_and_privacy():
         use(driver)
         assert len(request("schedules")) == 1
         t = request("trips/start?schedule_id=" + str(schedule["id"]), dict(bus=b["id"]))
+        active_bus = request("buses/live")[0]
+        assert active_bus["scheduled_departure"] is None
+        assert active_bus["trip"] == t["id"] and not active_bus["online"]
         path = f"trips/{t['id']}"
         request(path + "/issue", dict(message="Inspection needed"))
 

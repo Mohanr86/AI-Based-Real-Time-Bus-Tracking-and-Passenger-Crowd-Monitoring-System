@@ -111,3 +111,9 @@ The default build opens an offline sample search. Try Central to Marina, swap th
 Tap My ride and start GPS to measure your own journey. Keep the screen visible. Save a named location at a stop to use as a destination later. The app shows a visual alert within 300 metres in a straight line. Poor GPS accuracy, long gaps and very short movements may reduce measured distance. Saved stop coordinates stay in app storage until removed. The app ends the measurement when hidden. This feature does not publish your location or locate other buses.
 
 Run `python scripts/quick_test.py` from smartbus-ai after building the APK. The test reads the packaged search assets into Chromium and exercises the demo and a test socket with synthetic data. The benchmark measures JavaScript filtering and DOM changes only. It excludes network latency, painting and Android startup.
+
+### Lite 1.4 departure and boarding alerts
+
+The downloadable APK includes an isolated simulation. Search for 21G, expand the bus and tap Preview departure. Use Start demo bus, Approach my stop and Pass my stop to test the sequence. No operator data or GPS is used by this preview.
+
+In a connected build, enter a boarding stop, expand a bus and tap its 5 min alert button. Keep the search screen visible. This is a single in-app alert without push delivery. Schedules show planned departures from the route origin in Indian Standard Time. Movement comes from the latest reported speed. The stop estimate can change or become unavailable. Alerts use the selected boarding stop, switch to Get ready at five minutes or less, and stop following the vehicle when its trip ends. Cached routes have no active reminders or arrival estimates.

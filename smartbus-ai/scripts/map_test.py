@@ -62,6 +62,7 @@ def exercise(root, password):
                 "pageerror",
                 lambda exc: (print(str(exc), flush=True), errors.append(str(exc))),
             )
+
             def capture(name):
                 directory = os.getenv("SMARTBUS_SCREENSHOTS")
                 if directory:
@@ -70,7 +71,9 @@ def exercise(root, password):
                     page.wait_for_timeout(400)
                     if name == "passenger":
                         page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
-                    page.screenshot(path=f"{directory}/{name}.png", animations="disabled")
+                    page.screenshot(
+                        path=f"{directory}/{name}.png", animations="disabled"
+                    )
                     page.set_viewport_size({"width": 1280, "height": 720})
 
             page.goto(root)
@@ -116,10 +119,21 @@ def exercise(root, password):
             ).first.wait_for()
             page.get_by_role("button", name="Save route TestRoute").click()
             page.get_by_role("button", name="Unsave route TestRoute").wait_for()
+            quick = browser.new_page(viewport={"width": 390, "height": 844})
+            quick.set_default_timeout(12000)
+            quick.goto(root + "/quick.html")
+            quick.fill("#start", "B")
+            quick.click("summary")
+            quick.get_by_text("Moving · 20 km/h", exact=False).first.wait_for()
+            quick.click(".notify")
+            quick.get_by_text("Get ready", exact=False).wait_for()
             send("gps", lat=13, lon=80.01, speed=22)
+            quick.get_by_text("Near B", exact=False).wait_for()
             page.get_by_text("50% complete", exact=False).wait_for()
             capture("passenger")
             post("trips/" + str(trip["id"]) + "/end")
+            quick.get_by_text("This trip has ended", exact=False).wait_for()
+            quick.close()
             page.get_by_role("button", name="TestRoute TestBus · Off duty").wait_for()
             page.get_by_text("— / 40 passengers · Off duty").wait_for()
             page.set_viewport_size({"width": 390, "height": 844})

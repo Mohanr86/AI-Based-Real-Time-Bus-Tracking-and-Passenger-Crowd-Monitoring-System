@@ -359,7 +359,23 @@ def retire(key: int, s=Depends(db), _=Depends(admin)):
 @api.get("/buses")
 @api.get("/buses/live")
 def fleet(s=Depends(db)):
-    return [snapshot(s, b) for b in s.query(Bus).filter_by(retired=False)]
+    # Fetch all pending departures once per fleet snapshot, including overdue starts.
+    departures = {}
+    pending = (
+        s.query(Schedule.bus, Schedule.departure)
+        .filter(
+            Schedule.cancelled.is_(False),
+            Schedule.trip.is_(None),
+            Schedule.arrival > now(),
+        )
+        .order_by(Schedule.departure)
+    )
+    for vehicle, departure in pending:
+        departures.setdefault(vehicle, departure)
+    rows = [snapshot(s, b) for b in s.query(Bus).filter_by(retired=False)]
+    for row in rows:
+        row["scheduled_departure"] = None if row["trip"] else departures.get(row["id"])
+    return rows
 
 
 @api.get("/buses/{key}")

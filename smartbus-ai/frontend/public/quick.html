@@ -328,6 +328,31 @@
       button:disabled {
         opacity: 0.5;
       }
+      #alertBox {
+        position: sticky;
+        top: 6px;
+        z-index: 2;
+        background: #e1faf3;
+        border-color: #70d4bd;
+        color: #035949;
+      }
+      #alertBox.due {
+        background: #fff1c2;
+        border-color: #e8b541;
+        color: #593200;
+      }
+      .trackInfo {
+        padding: 12px;
+        border-radius: 12px;
+        background: #edf4ff;
+        line-height: 1.5;
+      }
+      .notify {
+        background: #ffca49;
+        border-radius: 12px;
+        width: 100%;
+        margin-bottom: 10px;
+      }
     </style>
   </head>
   <body>
@@ -433,6 +458,11 @@
         <h2 id="title">Services</h2>
         <button id="saved" aria-pressed="false">☆ Saved</button>
       </div>
+      <section id="alertBox" hidden>
+        <strong role="status" id="message"></strong>
+        <small>Keep this screen open for updates.</small>
+        <button id="cancel">Dismiss</button>
+      </section>
       <div id="results"></div>
       <button hidden id="more">Show more buses</button>
       <footer id="foot"></footer>
