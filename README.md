@@ -1,10 +1,14 @@
 # SmartBus AI
 
-## Deploy the API for phone testing
+## Two phones · real GPS
+
+[Download SmartBus Pair 2.0](smartbus-ai/releases/SmartBus-Pair.apk) for both driver and passenger. [Pairing instructions and privacy](smartbus-ai/docs/pair.md). This signed field-test build updates Lite and uses a private trip code, with no server address, login or demo data.
+
+## Deploy the separate fleet API
 
 [Deploy to Render](https://render.com/deploy?repo=https://github.com/Mohanr86/AI-Based-Real-Time-Bus-Tracking-and-Passenger-Crowd-Monitoring-System) using the [Blueprint](render.yaml). Review the two free plans before applying. See [phone setup](smartbus-ai/docs/render.md) for verification, credentials and limits.
 
-## Android test builds
+## Earlier Android test builds
 
 [Download SmartBus Lite 1.4](smartbus-ai/releases/SmartBus-Lite.apk) for [on-board GPS](smartbus-ai/docs/screenshots/ride.png) and [boarding alerts](smartbus-ai/docs/screenshots/boarding.png) with an offline trip preview. [Search screen](smartbus-ai/docs/screenshots/quick.png) · [Stop timeline](smartbus-ai/docs/screenshots/stops.png)
 
