@@ -1,0 +1,9 @@
+Apache License 2.0 (see Apache-2.0.txt)
+PolylineDecoder.java adapted from OneBusAway Android, copyright 2010 Paul Watts
+https://github.com/OneBusAway/onebusaway-android/blob/27d5e0c4d901f6290e34cc92a36cf2c2301bf7dd/onebusaway-android/src/main/java/org/onebusaway/android/util/PolylineDecoder.kt
+DistanceCalculator.java excerpt, copyright 2014-2026 Anton Tananaev and 2016 Andrey Kunitsyn
+https://github.com/traccar/traccar/blob/800ed4bc683e5f83743c9d09bda64360b8337126/src/main/java/org/traccar/helper/DistanceCalculator.java
+Chennai route database derived from MTC / CUMTA Chennai One via Reclaim Chennai https://reclaim.city
+https://github.com/reclaimchennai/India_GTFS/tree/ff01d731f8fdcc2777bfa81de968d01ff5ed146e/tamil-nadu/chennai
+Geometry © OpenStreetMap contributors https://www.openstreetmap.org/copyright
+Derived database under ODbL https://opendatacommons.org/licenses/odbl/1-0/

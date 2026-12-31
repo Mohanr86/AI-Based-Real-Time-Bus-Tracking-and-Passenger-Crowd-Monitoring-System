@@ -101,10 +101,11 @@ public final class MainActivity extends Activity {
         return b;
     }
     private void title(String heading) {
+        screen++;cityBack=null;
         body.removeAllViews();
         if(routeMap!=null){routeMap.release();routeMap=null;}
         body.post(()->((ScrollView)body.getParent()).scrollTo(0,0));
-        text("SmartBus   /   LIVE TRIP",15,BLUE,true);
+        text("SmartBus   /   CHENNAI",15,BLUE,true);
         TextView hero=text(heading,26,WHITE,true);
         background(hero,NAVY);
     }
@@ -126,18 +127,110 @@ public final class MainActivity extends Activity {
         requesting=false;
         driver=false;
         title("Where’s my bus?");
-        button("Driver   ·   Start a trip",BLUE,WHITE,v->driverSetup());
         text("Bus number or two stops",17,INK,true);
         number=field("Bus number");
         from=field("From stop");
         to=field("To stop");
-        button("Find buses",GOLD,INK,v->search());
+        button("Search Chennai MTC",GOLD,INK,v->citySearch());
+        button("Find buses · SmartBus drivers",BLUE,WHITE,v->search());
         button("Swap stops",WHITE,BLUE,v->{
             String value=from.getText().toString();
             from.setText(to.getText()); to.setText(value);
         });
-        text("Search participating drivers in service now. Routes are self-reported. Check the bus before boarding.",14,INK,false);
+        button("Driver   ·   Start a trip",WHITE,BLUE,v->driverSetup());
+        text("Background alerts are available for SmartBus driver trips. MTC live tracking needs internet and depends on GPS coverage.",14,INK,false);
+        TextView source=text("MTC / CUMTA via https://reclaim.city · © OpenStreetMap contributors",14,INK,false);
+        android.text.util.Linkify.addLinks(source,android.text.util.Linkify.WEB_URLS);
     }
+    private Chennai city;
+    private int screen;
+    private Runnable cityBack;
+
+    @Override public void onBackPressed(){
+        if(cityBack!=null) cityBack.run();
+        else super.onBackPressed();
+    }
+
+    private void citySearch(){
+        String bus=number.getText().toString().trim();
+        String a=from.getText().toString().trim(), b=to.getText().toString().trim();
+        if(Chennai.key(bus).isEmpty() && (Chennai.key(a).isEmpty() || Chennai.key(b).isEmpty())){
+            notice("Enter a bus number or both stops");return;
+        }
+        getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(number.getWindowToken(),0);
+        title("Chennai MTC");
+        int token=screen;
+        Runnable change=()->{home();number.setText(bus);from.setText(a);to.setText(b);};
+        cityBack=change;
+        button("Change search",WHITE,BLUE,v->change.run());
+        TextView status=text("Finding routes…",16,INK,false);
+        Chennai cached=city;
+        new Thread(()->{
+            try {
+                Chennai data=cached!=null?cached:new Chennai(getAssets().open("chennai.tsv"),getAssets().open("paths.tsv"));
+                java.util.List<Chennai.Route> hits=data.find(bus,a,b);
+                runOnUiThread(()->{
+                    if(isDestroyed() || screen!=token)return;
+                    city=data;
+                    cityResults(hits,0,change);
+                });
+            } catch(java.io.IOException e){
+                runOnUiThread(()->status.setText("Cannot load the Chennai route list."));
+            }
+        }).start();
+    }
+
+    private void cityResults(java.util.List<Chennai.Route> hits,int offset,Runnable change){
+        title("Chennai MTC");
+        cityBack=change;
+        button("Change search",WHITE,BLUE,v->change.run());
+        if(hits.isEmpty()){
+            text("No direct route found. Try shorter stop names or swap stops.",16,INK,false);
+            return;
+        }
+        int end=Math.min(offset+12,hits.size());
+        text("Routes "+(offset+1)+"–"+end+" of "+hits.size()+" · Choose your direction",15,INK,true);
+        Runnable back=()->cityResults(hits,offset,change);
+        if(offset>0)button("Previous",WHITE,BLUE,v->cityResults(hits,offset-12,change));
+        for(Chennai.Route r:hits.subList(offset,end)){
+            int n=r.stops.length;
+            button(r.number+"   ·   "+n+" stops\n"+r.ends()+(n>2?"\nvia "+r.stops[n/2].name:""),
+                WHITE,BLUE,v->cityDetail(r,back));
+        }
+        if(end<hits.size())button("Next routes",GOLD,INK,v->cityResults(hits,end,change));
+    }
+
+    private void live(String key,String value,String shape){
+        Uri.Builder target=Uri.parse("https://maps.reclaim.city/mapsv2/").buildUpon().appendQueryParameter(key,value);
+        if(shape.startsWith("shp_"))target.appendQueryParameter("w",shape.substring(4));
+        startActivity(new Intent(this,MtcMapActivity.class).setData(target.build()));
+    }
+
+    private void cityDetail(Chennai.Route r,Runnable back){
+        title("MTC "+r.number);
+        cityBack=back;
+        button("Live route map",GOLD,INK,v->live("route",r.number,r.shape));
+        text("Select a reporting bus on the live map. Check its direction and GPS age. Positions may be estimated.",14,INK,false);
+        text(r.ends(),18,INK,true);
+        int n=r.stops.length;
+        String[] labels=new String[n];
+        double[] points=new double[n*2];
+        for(int i=0;i<n;i++){
+            Chennai.Stop s=r.stops[i];
+            labels[i]=s.name;points[2*i]=s.lat;points[2*i+1]=s.lon;
+        }
+        double[][] road=PolylineDecoder.decode(city.paths.getOrDefault(r.shape,""));
+        text(n+" stops"+(road.length>1?String.format(Locale.ROOT,"   ·   %.1f km",Chennai.km(road)):""),16,GREEN,true);
+        embedMap(labels,points,false);
+        routeMap.road(road);
+        button("Back to routes",WHITE,BLUE,v->back.run());
+        text("Tap a stop for live arrivals",18,INK,true);
+        for(int i=0;i<n;i++){
+            Chennai.Stop s=r.stops[i];
+            button((i+1)+".  "+s.name,WHITE,BLUE,v->live("stop",s.lat+","+s.lon,""));
+        }
+    }
+
     private void driverSetup() {
         driver=true;
         title("Start a public trip");

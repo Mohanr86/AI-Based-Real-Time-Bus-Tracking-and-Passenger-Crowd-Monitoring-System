@@ -47,6 +47,11 @@ function init(labels,points,editing){
   document.querySelector("#follow").hidden=edit;
   paint();fit();
 }
+function showRoad(points){
+  document.querySelector("#follow").hidden=true;
+  hint.textContent="MTC route preview";
+  if(points.length)line.setLatLngs(points).setStyle({dashArray:null});
+}
 function choose(i){
   selected=i;paint();
   if(coords[i])map.panTo(coords[i]);

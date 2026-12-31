@@ -15,6 +15,7 @@ if [[ ! -f "$leaf/dist/leaflet.js" ]]; then
     leaf="$work/package"
 fi
 cp "$leaf/dist/leaflet.js" "$leaf/dist/leaflet.css" "$leaf/LICENSE" map.html "$work/map/"
+cp assets/* "$work/map/"
 "$tools/aapt2" link -A "$work/map" -I "$platform" --manifest AndroidManifest.xml \
     --min-sdk-version 24 --target-sdk-version 36 -o "$work/base.apk"
 javac -source 8 -target 8 -bootclasspath "$platform:$tools/core-lambda-stubs.jar" -d "$work" ./*.java
