@@ -24,6 +24,9 @@ public class BusTest {
                 for(MtcBus bus:MtcBus.list(data,code,now)){
                     if(bus.next(stops,now).contains("unavailable"))continue;
                     assert !bus.position(stops).isEmpty();
+                    Timeline timeline=new Timeline(stops,stops.size()-1);
+                    timeline.accept(bus);
+                    for(int i=0;i<stops.size();i++)assert !timeline.eta(i,now,true).isEmpty();
                     tested++;
                 }
             }

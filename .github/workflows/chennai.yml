@@ -12,8 +12,9 @@ jobs:
         run: |
           curl -fsSL https://repo.maven.apache.org/maven2/org/json/json/20250517/json-20250517.jar -o /tmp/json.jar
           echo "3ea61b2a06e31edf1c91134fe9106b0ebb16628be169f3db75bc7a2b06b45796  /tmp/json.jar" | sha256sum -c
-          javac -cp /tmp/json.jar -d /tmp/mtc Chennai.java PolylineDecoder.java DistanceCalculator.java MtcArrival.java MtcBus.java test/BusTest.java
+          javac -cp /tmp/json.jar -d /tmp/mtc Chennai.java PolylineDecoder.java DistanceCalculator.java MtcArrival.java MtcBus.java Timeline.java test/BusTest.java test/TimelineTest.java
           java -ea -cp /tmp/mtc:/tmp/json.jar org.smartbus.chennai.lite.BusTest
+          java -ea -cp /tmp/mtc:/tmp/json.jar org.smartbus.chennai.lite.TimelineTest
           python ../scripts/test_mtc_feed.py --java
       - run: pip install playwright && playwright install chromium
       - run: python smartbus-ai/scripts/test_chennai_site.py
