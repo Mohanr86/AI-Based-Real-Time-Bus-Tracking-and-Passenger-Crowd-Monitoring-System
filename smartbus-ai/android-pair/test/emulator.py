@@ -35,6 +35,7 @@ def find(pattern, retry=None):
             for node in root.iter("node"):
                 if re.search(retry, node.get("text", "")):
                     click(node)
+                    retry=None
                     break
         time.sleep(0.5)
     items = [
@@ -90,7 +91,8 @@ try:
 
     fill("Bus number", "21G")
     find("Island Ground", retry="Search Chennai MTC")
-    find("Live route map", retry="Island Ground")
+    tap("Island Ground")
+    find("Live route map")
     def start_watch():
         find("Select your stop", retry="Arrival alert")
         find("(?i)Start alert", retry="^2. High Court")
@@ -111,7 +113,8 @@ try:
     launch(rider)
     fill("Bus number", "21G")
     find("Island Ground", retry="Search Chennai MTC")
-    find("Live route map", retry="Island Ground")
+    tap("Island Ground")
+    find("Live route map")
     start_watch()
     note("About 6 min away")
     shell("am","kill",rider)
@@ -122,7 +125,8 @@ try:
     launch(rider)
     fill("Bus number", "21G")
     find("Island Ground", retry="Search Chennai MTC")
-    find("Live route map", retry="Island Ground")
+    tap("Island Ground")
+    find("Live route map")
     find("T222", retry="Choose live bus")
     find("Destination · T222", retry="T222")
     find("(?i)Follow bus", retry="2. High Court")
@@ -144,7 +148,8 @@ try:
     launch(driver)
     fill("Bus number", "21G")
     find("Island Ground", retry="Search Chennai MTC")
-    find("Live route map", retry="Island Ground")
+    tap("Island Ground")
+    find("Live route map")
     find("Reload", retry="Live route map")
     shell("am", "force-stop", driver)
     launch(driver)
