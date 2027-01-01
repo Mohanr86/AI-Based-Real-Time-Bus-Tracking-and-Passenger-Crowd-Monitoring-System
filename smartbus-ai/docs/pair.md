@@ -1,8 +1,10 @@
-# SmartBus Live · Android 5.4
+# SmartBus Live · Android 6.0
 
-[Download the test APK](../releases/SmartBus-Pair.apk) on Android 7 or newer. It updates SmartBus 5.3 in place.
+[Download the test APK](../releases/SmartBus-Pair.apk) on Android 7 or newer. It updates SmartBus 5.4 in place.
 
 ## Chennai MTC
+
+Enter one stop in either stop field or use **Browse Chennai stops** to list services at a stop. Type a working code such as `#115` into Bus number to select that exact route variant. In a live timeline choose **Share** to send the selected vehicle’s public provider link. Route details can share the route number, which includes multiple variants.
 
 1. Enter **21G**, or enter **Island Ground** and **Kilambakkam** under From and To. Select **Search Chennai MTC**. The local catalogue supports exact numbers and partial stop names on a single route, in travel order.
 2. Choose the direction using the destination, via stop and stop count. The numbered route preview is static. Tap a stop below it to check live arrivals near that pin.
@@ -33,6 +35,20 @@ MTC / CUMTA via Chennai One and [Reclaim Chennai](https://reclaim.city). See [so
 ## SmartBus driver trips
 
 Both devices should install this APK. Public sharing requires precise GPS, internet and automatic time. Enable notifications for arrival alerts.
+
+## Campus and company fleets
+
+Update both devices to 6.0 before testing. Earlier clients cannot read the new signed driver updates. The app still accepts legacy driver packets without fleet positions. In **Driver · Start a trip**, tap the route code button and choose a morning or evening shift and fleet type. A blank code defaults to the bus number. Route names and GPS are public. Never publish sensitive school stops, personal addresses or passenger identities. For private operations use an authenticated deployment.
+
+While parked, select a stop and press **Mark passed** or **Skip stop**. The picker advances, so reselect the affected stop before pressing **Undo**. **Report obstruction** pauses passenger ETAs and broadcasts a warning on fresh signed fixes. The default five-minute auto-clear can be disabled. **Reset stop updates** clears manual flags on this trip. **End shift** stops the previous public trip. Review the next shift, optionally reverse the stops, and explicitly restart sharing. That creates a new key and link and clears old statuses. The old listing expires automatically.
+
+Use **Live fleet map** for public driver positions, shift filters and fleet types. The map shows at most 100 active signed listings. It is not an authenticated operator console. The separate administrator web dashboard uses registered fleet telemetry and splits active trips at noon Chennai time. Shift changes filter the live display without erasing historical records.
+
+## Sharing and backup
+
+A driver or follower can select **Share live link** and choose a recipient. The browser may show an external content notice. Choose **Open the page**. The viewer receives the bus number and public key in the URL fragment, verifies the driver’s GPS updates, and hides stale markers after 45 seconds. It requires modern browser Web Crypto and secure WebSockets to broker.emqx.io on port 8084. The static site is distributed by rawcdn.githack.com from the pinned gh-pages revision. Updating the viewer requires publishing its new revision and updating Share.java.
+
+If driver GPS fails, an authorized passenger already following on board can select **On board · GPS backup**. This ends following and presents a second confirmation. Only **Share my GPS publicly** enables transmission. This starts a separate passenger-labelled trip. Share the new link or search again. Stop sharing before getting off. The original driver’s link is never reassigned. The passenger’s initial private boarding point is not transmitted.
 
 ## Driver
 

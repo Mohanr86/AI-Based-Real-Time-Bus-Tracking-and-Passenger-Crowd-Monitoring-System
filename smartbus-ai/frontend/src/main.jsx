@@ -777,6 +777,113 @@ function Driver() {
     </main>
   );
 }
+function ShiftMap({ fleet }) {
+  const [shift, change] = useState("All");
+  const [selected, select] = useState(null);
+  const clock = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    hourCycle: "h23",
+  });
+  const active = fleet.filter((bus) => {
+    if (!bus.online || !bus.location || !bus.trip) return false;
+    if (shift === "All") return true;
+    if (!bus.trip_started) return false;
+    return (
+      (+clock.format(bus.trip_started * 1000) < 12 ? "Morning" : "Evening") ===
+      shift
+    );
+  });
+  const focused = active.find((b) => b.id === selected);
+  return (
+    <article>
+      <h2>Live fleet map</h2>
+      <div className="flex flex-wrap gap-2">
+        {["All", "Morning", "Evening"].map((name) => (
+          <button
+            key={name}
+            aria-pressed={shift === name}
+            style={{
+              background: shift === name ? "#075e54" : "#e5f1f1",
+              color: shift === name ? "white" : "#123747",
+            }}
+            onClick={() => {
+              change(name);
+              select(null);
+            }}
+          >
+            {name === "All" ? "All shifts" : name + " shift"}
+          </button>
+        ))}
+        <select
+          aria-label="Follow fleet bus"
+          value={focused?.id ?? ""}
+          onChange={(e) => select(Number(e.target.value) || null)}
+        >
+          <option value="">Choose live bus</option>
+          {active.map((b) => (
+            <option key={b.id} value={b.id}>
+              {b.number} · {b.line}
+            </option>
+          ))}
+        </select>
+      </div>
+      <p>
+        {active.length} live buses · Trips starting before noon IST count as
+        morning. Ended trips leave this view automatically.
+      </p>
+      <div className="map" style={{ height: 340 }}>
+        <MapContainer key={shift} center={[13.0827, 80.2707]} zoom={11}>
+          <TileLayer
+            url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+            attribution="© OpenStreetMap contributors"
+          />
+          <Follow bus={focused} />
+          {focused && (
+            <Polyline
+              positions={focused.stops.map((s) => [s.lat, s.lon])}
+              color="#047c77"
+            />
+          )}
+          {active.map((b) => (
+            <CircleMarker
+              key={b.id}
+              center={[b.location.lat, b.location.lon]}
+              radius={11}
+              pathOptions={{
+                color: "white",
+                fillColor: b.id === selected ? "#ef8e12" : "#075e54",
+                fillOpacity: 1,
+              }}
+              eventHandlers={{ click: () => select(b.id) }}
+            >
+              <Popup>
+                {b.number} · {b.line}
+                <br />
+                {b.occupancy ?? "No count"} / {b.capacity} passengers
+              </Popup>
+            </CircleMarker>
+          ))}
+        </MapContainer>
+      </div>
+      {focused && (
+        <ol>
+          {focused.stops.map((s) => (
+            <li key={s.id}>
+              {s.name} ·{" "}
+              {s.passed
+                ? "Passed"
+                : s.eta == null
+                  ? "ETA unavailable"
+                  : Math.max(0, Math.ceil(s.eta / 60)) + " min · " + s.source}
+            </li>
+          ))}
+        </ol>
+      )}
+    </article>
+  );
+}
+
 function Admin() {
   const { fleet } = useStore();
   const [data, D] = useState(null),
@@ -846,6 +953,7 @@ function Admin() {
     <main className="panel">
       <small>OPERATIONS</small>
       <h1>Fleet overview</h1>
+      <ShiftMap fleet={fleet} />
       <p>
         {fleet.length} buses · {fleet.filter((b) => b.online).length} online ·{" "}
         {drivers.length} drivers · {routes.length} routes

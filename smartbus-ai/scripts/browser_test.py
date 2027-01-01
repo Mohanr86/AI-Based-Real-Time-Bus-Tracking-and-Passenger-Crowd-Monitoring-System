@@ -44,6 +44,10 @@ with sync_playwright() as p:
     page.locator("input[type=password]").first.fill(os.environ["ADMIN_PASSWORD"])
     page.get_by_role("button", name="Sign in").click()
     page.get_by_text("Fleet overview").wait_for()
+    for name in ("Morning shift","Evening shift","All shifts"):
+        button=page.get_by_role("button",name=name,exact=True)
+        button.click()
+        assert button.get_attribute("aria-pressed")=="true"
     grouping = page.get_by_label("Demand grouping")
     for period in ("weekly", "monthly"):
         grouping.select_option(period)

@@ -1,12 +1,19 @@
 # SmartBus AI
 
-## SmartBus Live 5.4
+## SmartBus Live 6.0
+
+[Install the Android APK](smartbus-ai/releases/SmartBus-Pair.apk) on both phones. See [setup, sharing and privacy](smartbus-ai/docs/pair.md) before broadcasting GPS.
+
+- Chennai MTC supports a bus number, a route variant such as `#115`, a single stop or two stops in travel order. Choose **Browse Chennai stops** to select from the catalogue.
+- SmartBus drivers choose a route code, shift and fleet type. The cockpit has passed and skipped stops, obstruction reporting, auto-clear and a new shift with optional reverse direction. Passengers can opt into a separately identified public GPS backup.
+- **Live fleet map** displays self-reported SmartBus vehicles. The separate authenticated web dashboard filters registered live vehicles by trip start time. Ending a trip clears its live state and retains operator history.
+- **Share live link** opens a browser map. The guest viewer can show an external content notice first. Select **Open the page** to continue.
 
 [Watch route 51 with real MTC GPS](smartbus-ai/docs/SmartBus-live.mp4) · Android 15 recording of J0922 approaching Mahalakshmi Nagar. The clip cuts between two reported fixes and shows both notifications. Live bus data from MTC via [reclaim.city](https://reclaim.city).
 
 [Watch the 43-second Android demo](smartbus-ai/docs/SmartBus-21G.mp4) of the 21G timeline with accelerated simulated GPS.
 
-[Download the Android APK](smartbus-ai/releases/SmartBus-Pair.apk) and choose **Search Chennai MTC**. Enter a bus number such as 21G or two stops in travel order. Select a direction and open **Live route map** to see reports from [Reclaim Chennai](https://reclaim.city). Route search works offline. Live coverage depends on the provider and the bus.
+Choose **Search Chennai MTC**. Enter a bus number such as 21G or two stops in travel order. Select a direction and open **Live route map** to see reports from [Reclaim Chennai](https://reclaim.city). Route search works offline. Live coverage depends on the provider and the bus.
 
 Select **Choose live bus**, pick a vehicle ID and destination, then tap **Follow bus**. The live timeline tracks the bus through the stop sequence and shows available ETAs. Tap the notification to return to the timeline. Tracking ends on detected arrival or manual stop, subject to Android background limits.
 

@@ -222,6 +222,7 @@ def snapshot(s, bus, private=False):
         accessible=bus.accessible,
         capacity=bus.capacity,
         trip=trip.id if trip else None,
+        trip_started=trip.start if trip else None,
         online=online,
         location={
             k: getattr(fix, k)

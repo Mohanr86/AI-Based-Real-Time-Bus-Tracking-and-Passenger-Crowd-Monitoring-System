@@ -79,6 +79,7 @@ def test_trip():
         post(count, packet(alighted=99), 422)
         with client.websocket_connect("/ws/buses/live") as ws:
             data = ws.receive_json()[0]
+            assert 0 <= time.time() - data["trip_started"] < 60
             assert data["occupancy"] == 11 and data["crowd"] == "Over capacity"
         q = url + "recommendations?lat=13&lon=80.01&destination="
         assert client.get(q + "C").json()[0]["boarding"]["name"] == "B"
