@@ -1,7 +1,7 @@
 name: Record a live MTC journey
 on: workflow_dispatch
 permissions:
-  contents: write
+  contents: read
 jobs:
   trip:
     if: github.ref == 'refs/heads/main'
@@ -32,8 +32,8 @@ jobs:
       - name: Assemble real timeline and alert captures
         run: |
           bash smartbus-ai/android-pair/test/live_video.sh
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f smartbus-ai/docs/SmartBus-live.mp4
-          git commit -m "Record actual MTC GPS, stop predictions and arrival notifications"
-          git push origin HEAD:refs/heads/recording-$GITHUB_RUN_ID
+      - uses: actions/upload-artifact@v6
+        with:
+          name: live-mtc-recording
+          path: smartbus-ai/docs/SmartBus-live.mp4
+          retention-days: 2

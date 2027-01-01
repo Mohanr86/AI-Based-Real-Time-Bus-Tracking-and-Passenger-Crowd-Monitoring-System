@@ -2,6 +2,8 @@
 
 ## SmartBus Live 5.3
 
+[Watch route 51 with real MTC GPS](smartbus-ai/docs/SmartBus-live.mp4) · Android 15 recording of J0922 approaching Mahalakshmi Nagar. The clip cuts between two reported fixes and shows both notifications. Live bus data from MTC via [reclaim.city](https://reclaim.city).
+
 [Watch the 43-second Android demo](smartbus-ai/docs/SmartBus-21G.mp4) of the 21G timeline with accelerated simulated GPS.
 
 [Download the Android APK](smartbus-ai/releases/SmartBus-Pair.apk) and choose **Search Chennai MTC**. Enter a bus number such as 21G or two stops in travel order. Select a direction and open **Live route map** to see reports from [Reclaim Chennai](https://reclaim.city). Route search works offline. Live coverage depends on the provider and the bus.
