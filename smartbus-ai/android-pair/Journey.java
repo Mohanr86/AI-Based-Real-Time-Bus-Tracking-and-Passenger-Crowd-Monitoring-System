@@ -25,6 +25,7 @@ public class Journey extends Service implements LocationListener {
     private final float[] metres = new float[1];
     private volatile long lastPublish;
     private String lastStatus = "";
+    private boolean warned;
 
     static void channels(Context context) {
         if (Build.VERSION.SDK_INT >= 26) {
@@ -64,6 +65,7 @@ public class Journey extends Service implements LocationListener {
         try {
             room=driver ? Trip.create(intent.getStringExtra("number"),intent.getStringArrayExtra("stops"),intent.getDoubleArrayExtra("pins")) :
                 Trip.read(intent.getByteArrayExtra("listing"),System.currentTimeMillis());
+            if(driver)room.configure(intent.getStringExtra("code"),intent.getIntExtra("shift",0),intent.getIntExtra("kind",3));
         } catch(Exception invalid) {room=null;}
         if(room==null){stopSelf();return START_NOT_STICKY;}
         channels(this);
@@ -116,8 +118,8 @@ public class Journey extends Service implements LocationListener {
                             lastPublish = previous;
                         }
                         long now = System.currentTimeMillis();
-                        if (driver && now-lastPublish<20000 && now-listed>=5000 && !stopped) {
-                            relay.publish(Trip.DIRECTORY, room.advertise(now));
+                        if (driver && fix!=null && now-lastPublish<20000 && now-listed>=5000 && !stopped) {
+                            relay.publish(Trip.DIRECTORY, room.advertise(now,fix.getLatitude(),fix.getLongitude()));
                             listed=now;
                         }
                         byte[] packet = relay.poll();
@@ -167,6 +169,11 @@ public class Journey extends Service implements LocationListener {
             }
             Trip.Fix fix = remote;
             if (!driver && local!=null && fresh(fix)) {
+                boolean blocked=fix.blockedUntil>System.currentTimeMillis();
+                if(blocked!=warned){
+                    n.notify(12,make(room.number,blocked?"Driver reports a route obstruction":"Driver alert cleared",true));
+                    warned=blocked;
+                }
                 float d = distance(fix);
                 int event = alerts.update(d);
                 if (event!=0) n.notify(11,make(event==1?"Get ready · Bus within 1 km":"Bus nearby · Within 150 m",

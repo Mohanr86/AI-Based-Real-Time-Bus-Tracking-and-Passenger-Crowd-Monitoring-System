@@ -1,0 +1,22 @@
+from playwright.sync_api import sync_playwright
+from urllib.parse import quote
+import subprocess
+url="https://raw.githack.com/Mohanr86/AI-Based-Real-Time-Bus-Tracking-and-Passenger-Crowd-Monitoring-System/gh-pages/index.html"
+with sync_playwright() as p:
+    b=p.chromium.launch()
+    page=b.new_page()
+    page.on("pageerror",lambda e:print("::warning::"+str(e)[:120]))
+    proc=subprocess.Popen(["java","-cp","/tmp/guest","org.smartbus.chennai.lite.GuestTest"],stdout=subprocess.PIPE,text=True)
+    try:
+        key=proc.stdout.readline().strip()
+        response=page.goto(url+"#bus=TEST&key="+quote(key,safe=""),wait_until="domcontentloaded",timeout=60000)
+        print("::notice::Guest link HTTP",response.status)
+        page.wait_for_function('document.body.innerText.includes("Last GPS")',timeout=55000)
+        assert page.locator(".pin").count()==1
+        print("::notice::Received and verified live test vehicle on guest map")
+    except Exception as error:
+        print("::error::"+str(error)[:160]+" "+page.locator("body").inner_text()[:150])
+        raise
+    finally:
+        proc.terminate()
+        b.close()

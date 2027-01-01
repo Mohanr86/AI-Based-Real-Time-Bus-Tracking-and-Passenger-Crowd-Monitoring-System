@@ -1,0 +1,15 @@
+name: Guest trip link
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - run: pip install playwright && playwright install chromium
+      - working-directory: smartbus-ai/android-pair
+        run: |
+          javac -d /tmp/guest Trip.java Relay.java test/GuestTest.java
+          python3 test/guest_test.py

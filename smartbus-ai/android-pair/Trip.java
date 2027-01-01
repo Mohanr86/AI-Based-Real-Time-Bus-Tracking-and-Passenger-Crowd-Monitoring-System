@@ -15,6 +15,37 @@ final class Trip {
     final PublicKey identity;
     private final PrivateKey signer;
     private long lastTime;
+    static final String[] SHIFTS={"Morning","Evening"};
+    static final String[] TYPES={"College","School","Company","Public"};
+    String code;
+    int shift,kind=3;
+    volatile int passed,skipped;
+    volatile long blockedUntil;
+    double liveLat=Double.NaN,liveLon=Double.NaN;
+
+    void configure(String code,int shift,int kind){
+        if(shift<0 || shift>=SHIFTS.length || kind<0 || kind>=TYPES.length)throw new IllegalArgumentException();
+        this.code=label(code,16);
+        this.shift=shift;
+        this.kind=kind;
+    }
+    String service(){return code+" · "+TYPES[kind]+" · "+SHIFTS[shift];}
+    synchronized void mark(int stop,int state){
+        if(stop<0 || stop>=stops.length || state<0 || state>2)throw new IllegalArgumentException();
+        int flag=1<<stop;
+        passed=(passed&~flag)|(state==1?flag:0);
+        skipped=(skipped&~flag)|(state==2?flag:0);
+    }
+    synchronized void reset(){passed=skipped=0;blockedUntil=0;}
+    synchronized void obstruction(boolean on,boolean auto,long now){
+        blockedUntil=on?(auto?now+300000:Long.MAX_VALUE):0;
+    }
+    private static void validate(int passed,int skipped,long until,int count){
+        if((passed&skipped)!=0 || ((passed|skipped)>>>count)!=0 || until<0)throw new IllegalArgumentException();
+    }
+    private void writeStatus(DataOutputStream out)throws IOException{
+        out.writeShort(passed);out.writeShort(skipped);out.writeLong(blockedUntil);
+    }
 
     static String clean(String s) {
         return s.trim().replaceAll("\\s+", " ");
@@ -39,7 +70,7 @@ final class Trip {
         return new Trip(number,stops,pins,System.currentTimeMillis(),pair.getPublic(),pair.getPrivate());
     }
     private Trip(String number,String[] stops,double[] pins,long time,PublicKey id,PrivateKey privateKey) throws GeneralSecurityException {
-        this.number=label(number,16);
+        this.number=label(number,16);code=this.number;
         this.stops=stops.clone();
         if (stops.length<2 || stops.length>16) throw new IllegalArgumentException();
         for (int i=0;i<stops.length;i++) this.stops[i]=label(stops[i],36);
@@ -61,8 +92,13 @@ final class Trip {
     String shortId() {return topic.substring(topic.length()-6).toUpperCase(Locale.ROOT);}
     private static String matchKey(String text) {return clean(text).toLowerCase(Locale.ROOT);}
     boolean matches(String bus, String from, String to) {
-        if (!matchKey(number).replace(" ","").contains(matchKey(bus).replace(" ",""))) return false;
+        String q=matchKey(bus).replace(" ","");
+        if (!matchKey(number).replace(" ","").contains(q) && !matchKey(code).replace(" ","").contains(q)) return false;
         String a=matchKey(from), b=matchKey(to);
+        if(a.isEmpty() || b.isEmpty()){
+            for(String stop:stops)if(matchKey(stop).contains(a+b))return true;
+            return false;
+        }
         for (int i=0;i<stops.length-1;i++) {
             if (!matchKey(stops[i]).contains(a)) continue;
             for (int j=i+1;j<stops.length;j++) if (matchKey(stops[j]).contains(b)) return true;
@@ -84,20 +120,25 @@ final class Trip {
         return signature.verify(raw,len,in.available());
     }
     byte[] advertise(long time) throws GeneralSecurityException,IOException {
+        return advertise(time,Double.NaN,Double.NaN);
+    }
+    synchronized byte[] advertise(long time,double lat,double lon) throws GeneralSecurityException,IOException {
         ByteArrayOutputStream buf=new ByteArrayOutputStream();
         DataOutputStream out=new DataOutputStream(buf);
-        out.writeByte(1); out.writeLong(time);
+        out.writeByte(3); out.writeLong(time);
         byte[] id=identity.getEncoded();
         out.writeShort(id.length); out.write(id);
         out.writeUTF(number); out.writeByte(stops.length);
         for (String stop:stops) out.writeUTF(stop);
         for(double coord:pins) out.writeInt((int)Math.round(coord*1000000));
+        out.writeUTF(code);out.writeByte(shift);out.writeByte(kind);
+        out.writeDouble(lat);out.writeDouble(lon);writeStatus(out);
         return sign(buf);
     }
     static Trip read(byte[] raw, long now) {
         try {
             DataInputStream in=new DataInputStream(new ByteArrayInputStream(raw));
-            if (in.readUnsignedByte()!=1) return null;
+            int version=in.readUnsignedByte();if(version!=1 && version!=3)return null;
             long time=in.readLong();
             if (time<now-25000 || time>now+5000 || in.readUnsignedShort()!=91) return null;
             byte[] id=new byte[91];
@@ -110,21 +151,30 @@ final class Trip {
             for (int i=0;i<count;i++) stops[i]=in.readUTF();
             double[] pins=new double[count*2];
             for(int i=0;i<pins.length;i++) pins[i]=in.readInt()/1000000.0;
-            if(!check(raw,in,key)) return null;
-            return new Trip(number,stops,pins,time,key,null);
+            Trip t=new Trip(number,stops,pins,time,key,null);
+            if(version==3){
+                t.configure(in.readUTF(),in.readUnsignedByte(),in.readUnsignedByte());
+                t.liveLat=in.readDouble();t.liveLon=in.readDouble();
+                if(!(Double.isNaN(t.liveLat)&&Double.isNaN(t.liveLon)) &&
+                    !(Math.abs(t.liveLat)<=90 && Math.abs(t.liveLon)<=180))return null;
+                t.passed=in.readUnsignedShort();t.skipped=in.readUnsignedShort();t.blockedUntil=in.readLong();
+                validate(t.passed,t.skipped,t.blockedUntil,count);
+            }
+            return check(raw,in,key)?t:null;
         } catch (IOException | GeneralSecurityException | RuntimeException invalid) { return null; }
     }
-    byte[] encode(long time,double lat,double lon,float speed,float accuracy) throws GeneralSecurityException,IOException {
+    synchronized byte[] encode(long time,double lat,double lon,float speed,float accuracy) throws GeneralSecurityException,IOException {
         ByteArrayOutputStream buf=new ByteArrayOutputStream();
         DataOutputStream out=new DataOutputStream(buf);
-        out.writeByte(2); out.writeLong(time); out.writeDouble(lat); out.writeDouble(lon);
-        out.writeFloat(speed); out.writeFloat(accuracy);
+        out.writeByte(4); out.writeLong(time); out.writeDouble(lat); out.writeDouble(lon);
+        out.writeFloat(speed); out.writeFloat(accuracy);writeStatus(out);
         return sign(buf);
     }
     static final class Fix {
         final long time;
         final double lat,lon;
         final float speed,accuracy;
+        int passed,skipped;long blockedUntil;
         Fix(DataInputStream in) throws IOException {
             time=in.readLong(); lat=in.readDouble(); lon=in.readDouble();
             speed=in.readFloat(); accuracy=in.readFloat();
@@ -133,8 +183,12 @@ final class Trip {
     Fix decode(byte[] raw,long now) {
         try {
             DataInputStream in=new DataInputStream(new ByteArrayInputStream(raw));
-            if(in.readUnsignedByte()!=2) return null;
+            int version=in.readUnsignedByte();if(version!=2 && version!=4)return null;
             Fix fix=new Fix(in);
+            if(version==4){
+                fix.passed=in.readUnsignedShort();fix.skipped=in.readUnsignedShort();fix.blockedUntil=in.readLong();
+                validate(fix.passed,fix.skipped,fix.blockedUntil,stops.length);
+            }
             if (fix.time<=lastTime || fix.time<now-45000 || fix.time>now+10000 ||
                 !(Math.abs(fix.lat)<=90 && Math.abs(fix.lon)<=180 && fix.accuracy>=0 &&
                 fix.accuracy<=80 && fix.speed>=-1 && fix.speed<150) || !check(raw,in,identity)) return null;

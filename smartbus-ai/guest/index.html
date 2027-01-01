@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>SmartBus · Live trip</title>
+<link rel="stylesheet" href="leaflet.css">
+<style>
+body{margin:0 auto;background:#eef4fc;max-width:700px;font:16px system-ui;color:#112e71}
+header{background:#112e71;color:white;padding:20px}strong{color:#ffcb49}h1{font-size:24px;margin:6px 0}
+#map{height:49vh}#status,footer{margin:16px;line-height:1.6}footer{font-size:14px}
+.pin{font-weight:bold;background:#ffcb49;border:3px solid #112e71;text-align:center;line-height:28px;border-radius:16px}
+</style>
+<header><strong>SMARTBUS &nbsp; / &nbsp; LIVE TRIP</strong><h1 id="name">Open your driver’s trip link</h1></header>
+<div id="map"></div><div id="status" role="status">Use the link shared from SmartBus. No account required.</div>
+<footer>Driver-reported GPS via the public EMQX relay. Anyone with this link can follow the trip while it is active. Confirm the bus before boarding.</footer>
+<script src="leaflet.js"></script><script src="mqtt.min.js"></script><script src="guest.js"></script></html>
