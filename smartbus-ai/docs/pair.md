@@ -1,6 +1,6 @@
-# SmartBus Live · Android 5.2
+# SmartBus Live · Android 5.3
 
-[Download the test APK](../releases/SmartBus-Pair.apk) on Android 7 or newer. It updates SmartBus 5.1 in place.
+[Download the test APK](../releases/SmartBus-Pair.apk) on Android 7 or newer. It updates SmartBus 5.2 in place.
 
 ## Chennai MTC
 
@@ -12,11 +12,13 @@ The APK includes an offline snapshot of 1,121 numbers, 3,930 stop patterns and 5
 
 ### Follow one live vehicle
 
-On the route details screen choose **Choose live bus**. Check the vehicle ID, last reported location and next predicted stop. Select the ID and press **Follow bus**. To also receive a five-minute alert for that vehicle, choose **Add stop alert** instead and select a stop. Grant notification permission. A new watch replaces the current MTC watch.
+Select **Choose live bus** on the route details screen. Check the vehicle ID, last reported location and next predicted stop. Select the ID, pick your destination and tap **Follow bus**. Allow notifications. Starting another MTC watch replaces this one.
 
-Expand the ongoing notification to see the next predicted stop, arrival time in Chennai time, minutes remaining, nearest stop distance, GPS time and coordinates. The distance is straight-line distance from the last fix to a route stop. Tap the notification to open that bus on the provider’s map. This sends its ID to maps.reclaim.city. Use **Stop alert** to finish tracking.
+The live timeline lists every stop in order. The marker moves between reported positions projected onto the stop sequence. **Find bus** brings it back into view. ETA times use Chennai time. An ≈ marks an estimate interpolated between two predictions by stop order. A dash means no reliable estimate is available. **Live map** opens the hosted map and sends the vehicle ID to maps.reclaim.city.
 
-The watch refreshes about every 30 seconds for up to 90 minutes, including while the screen is locked. A stop alert for a specific vehicle fires once and tracking continues. The app only accepts the selected vehicle ID on the selected route variant, with GPS reports up to three minutes old. Missing predictions or stale GPS are marked unavailable. The next predicted stop may skip stops without estimates. Network access, Android background restrictions and notification settings affect delivery. Force stop and reboot end tracking.
+Tap the ongoing notification to return to the timeline. The watch checks about every 30 seconds, including when the app is in the background. You get a five-minute alert if the provider supplies a prediction, then an arrival notification when the selected bus reports within 85 metres of your destination or consecutive fixes indicate it crossed the stop. Tracking ends at that point. This measures the bus’s progress, not the rider’s phone.
+
+Selected buses have no 90-minute timer. Missing GPS, a change of route or a skipped stop can prevent arrival detection. Stop manually with **Stop** on the timeline or **Stop alert** in notifications if the feed disappears. Keeping a watch running consumes battery and mobile data. Android can end the service through battery restrictions, foreground service time limits, force stop or reboot. On Android 15 and later the data sync service has a shared six-hour background budget in a 24-hour window. Reopen the app and select the bus again if interrupted.
 
 ### Background MTC arrival alert for any bus on the selected variant
 

@@ -1,10 +1,12 @@
 # SmartBus AI
 
-## SmartBus Live 5.2
+## SmartBus Live 5.3
+
+[Watch the 43-second Android demo](smartbus-ai/docs/SmartBus-21G.mp4) of the 21G timeline with accelerated simulated GPS.
 
 [Download the Android APK](smartbus-ai/releases/SmartBus-Pair.apk) and choose **Search Chennai MTC**. Enter a bus number such as 21G or two stops in travel order. Select a direction and open **Live route map** to see reports from [Reclaim Chennai](https://reclaim.city). Route search works offline. Live coverage depends on the provider and the bus.
 
-Select **Choose live bus**, pick a vehicle ID and tap **Follow bus** for background GPS, next stop and ETA updates. Tap the notification for the vehicle map.
+Select **Choose live bus**, pick a vehicle ID and destination, then tap **Follow bus**. The live timeline tracks the bus through the stop sequence and shows available ETAs. Tap the notification to return to the timeline. Tracking ends on detected arrival or manual stop, subject to Android background limits.
 
 Choose **Arrival alert · Choose stop** for a one-time notification when a reporting MTC bus is predicted within five minutes. Android keeps the watch active in the background for up to 90 minutes.
 

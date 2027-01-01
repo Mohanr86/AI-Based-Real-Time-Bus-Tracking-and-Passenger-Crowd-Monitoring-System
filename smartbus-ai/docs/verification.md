@@ -84,3 +84,9 @@ ArrivalTest passed with org.json 20250517 and Java assertions enabled. Catalogue
 ## SmartBus Live 5.2 vehicle tracking
 
 The [Android 15 emulator run](https://github.com/Mohanr86/AI-Based-Real-Time-Bus-Tracking-and-Passenger-Crowd-Monitoring-System/actions/runs/53009554854) selected T222 from two simulated buses in a disposable app, pressed Home and checked the notification for that ID, Island Ground position, High Court next stop and five-minute estimate. The live background feed, timed stop alert and paired trip also passed. The [live integration check](https://github.com/Mohanr86/AI-Based-Real-Time-Bus-Tracking-and-Passenger-Crowd-Monitoring-System/actions/runs/53009663616) exercised the Java formatter with 58 real vehicle reports with upcoming predictions in the selected route sample. No physical phone, extended idle or swipe-away test was performed.
+
+## SmartBus 5.3 destination tracking
+
+The [Android 15 run](https://github.com/Mohanr86/AI-Based-Real-Time-Bus-Tracking-and-Passenger-Crowd-Monitoring-System/actions/runs/53103701028) verified stop selection, the timeline, GPS and ETA notifications, background arrival and automatic service shutdown using a controlled vehicle. It also parsed live MTC data. The [provider test](https://github.com/Mohanr86/AI-Based-Real-Time-Bus-Tracking-and-Passenger-Crowd-Monitoring-System/actions/runs/53012111702) processed 77 sampled vehicles with upcoming predictions. TimelineTest advanced 100 simulated minutes. No physical phone ride or 100-minute wall-clock endurance test was performed.
+
+The [walkthrough](SmartBus-21G.mp4) uses Android 15 emulator captures from the disposable recording build with synthetic vehicle IDs and accelerated positions on an actual 21G stop sequence. The released APK uses the provider feed.
