@@ -20,7 +20,7 @@ jobs:
         run: |
           python3 test/live_setup.py
           ./build.sh
-          sudo apt-get update -qq
+          sudo apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=10 update -qq || true
           sudo apt-get install -y ffmpeg
       - uses: reactivecircus/android-emulator-runner@v2
         with:
