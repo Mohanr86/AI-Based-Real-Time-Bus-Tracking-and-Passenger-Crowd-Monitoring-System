@@ -51,7 +51,10 @@ public final class TimelineActivity extends Activity {
         root.addView(summary);
         LinearLayout bar=new LinearLayout(this);
         root.addView(bar);
-        action(bar,"Find bus",v->center());
+        action(bar,"Find bus",v->{
+            center();
+            if(routeMap!=null)routeMap.run("document.getElementById('follow').click()");
+        });
         action(bar,"Live map",v->{
             MtcWatch watch=MtcWatch.active;
             if(watch!=null)startActivity(new Intent(this,MtcMapActivity.class).setData(
@@ -79,7 +82,7 @@ public final class TimelineActivity extends Activity {
         }
         shownFix=-1;
         routeMap=new RouteMap(this,names,pins,false);
-        root.addView(routeMap,3,new LinearLayout.LayoutParams(-1,Math.min(dp(270),root.getHeight()/3)));
+        root.addView(routeMap,3,new LinearLayout.LayoutParams(-1,0,0.75f));
         scroll.removeAllViews();
         FrameLayout stack=new FrameLayout(this);
         scroll.addView(stack);

@@ -1,6 +1,6 @@
-# SmartBus Live · Android 5.3
+# SmartBus Live · Android 5.4
 
-[Download the test APK](../releases/SmartBus-Pair.apk) on Android 7 or newer. It updates SmartBus 5.2 in place.
+[Download the test APK](../releases/SmartBus-Pair.apk) on Android 7 or newer. It updates SmartBus 5.3 in place.
 
 ## Chennai MTC
 
@@ -14,7 +14,7 @@ The APK includes an offline snapshot of 1,121 numbers, 3,930 stop patterns and 5
 
 Select **Choose live bus** on the route details screen. Check the vehicle ID, last reported location and next predicted stop. Select the ID, pick your destination and tap **Follow bus**. Allow notifications. Starting another MTC watch replaces this one.
 
-The live timeline lists every stop in order. The marker moves between reported positions projected onto the stop sequence. **Find bus** brings it back into view. ETA times use Chennai time. An ≈ marks an estimate interpolated between two predictions by stop order. A dash means no reliable estimate is available. **Live map** opens the hosted map and sends the vehicle ID to maps.reclaim.city.
+The map and timeline share one screen and use the same GPS reports. The live timeline lists every stop in order. The marker moves between reported positions projected onto the stop sequence. **Find bus** brings it back into view. ETA times use Chennai time. An ≈ marks an estimate interpolated between two predictions by stop order. A dash means no reliable estimate is available. **Live map** opens the hosted map and sends the vehicle ID to maps.reclaim.city.
 
 Tap the ongoing notification to return to the timeline. The watch checks about every 30 seconds, including when the app is in the background. You get a five-minute alert if the provider supplies a prediction, then an arrival notification when the selected bus reports within 85 metres of your destination or consecutive fixes indicate it crossed the stop. Tracking ends at that point. This measures the bus’s progress, not the rider’s phone.
 

@@ -1,6 +1,6 @@
 # SmartBus AI
 
-## SmartBus Live 5.3
+## SmartBus Live 5.4
 
 [Watch route 51 with real MTC GPS](smartbus-ai/docs/SmartBus-live.mp4) · Android 15 recording of J0922 approaching Mahalakshmi Nagar. The clip cuts between two reported fixes and shows both notifications. Live bus data from MTC via [reclaim.city](https://reclaim.city).
 
