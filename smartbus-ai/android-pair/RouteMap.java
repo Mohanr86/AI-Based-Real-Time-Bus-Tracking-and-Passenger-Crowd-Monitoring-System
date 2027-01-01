@@ -18,7 +18,7 @@ final class RouteMap extends WebView {
         getSettings().setAllowFileAccess(false);
         getSettings().setAllowContentAccess(false);
         getSettings().setJavaScriptEnabled(true);
-        getSettings().setUserAgentString(getSettings().getUserAgentString()+" SmartBusLive/5.4 (org.smartbus.chennai.lite)");
+        getSettings().setUserAgentString(getSettings().getUserAgentString()+" SmartBusLive/6.0 (org.smartbus.chennai.lite)");
         JSONArray labels=new JSONArray(), points=new JSONArray();
         for(int i=0;i<names.length;i++) {
             labels.put(names[i]);
@@ -62,6 +62,7 @@ final class RouteMap extends WebView {
         if(!ready || closed) callback.onReceiveValue("null");
         else evaluateJavascript("coords",callback);
     }
+    void fleet(JSONArray rows){pending="fleet("+rows+")";run(pending);}
     void road(double[][] points){
         pending="showRoad("+java.util.Arrays.deepToString(points)+")";
         run(pending);

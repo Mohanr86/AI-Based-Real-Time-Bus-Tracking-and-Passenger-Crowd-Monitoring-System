@@ -95,6 +95,33 @@ function move(time,lat,lon,stale){
   if(following)map.panTo(target);
 }
 let mtcStarted=false;
+const fleetPins=new Map();
+function fleet(rows){
+  document.querySelector("#follow").hidden=true;
+  hint.textContent=rows.length+" live buses";
+  const keep=new Set(rows.map(row=>row[0]));
+  let changed=false;
+  for(const [key,pin] of fleetPins)if(!keep.has(key)){
+    pin.remove();fleetPins.delete(key);changed=true;
+  }
+  for(const [key,lat,lon,name,route,blocked] of rows){
+    let pin=fleetPins.get(key);
+    if(!pin){
+      changed=true;
+      const label=document.createElement("span");label.textContent=name;
+      pin=L.marker([lat,lon],{icon:L.divIcon({className:"bus",html:label,iconSize:[76,32]})}).addTo(map);
+      fleetPins.set(key,pin);
+    }
+    pin.setLatLng([lat,lon]);
+    pin.getElement().style.background=blocked?"#ff9988":"#ffca38";
+    const details=document.createElement("div");
+    details.textContent=name+" · "+route+(blocked?" · Obstruction":"");
+    pin.bindPopup(details);
+  }
+  const fitFleet=()=>{if(rows.length)map.fitBounds(rows.map(r=>[r[1],r[2]]),{padding:[54,54],maxZoom:15});};
+  document.querySelector("#fit").onclick=fitFleet;
+  if(changed)fitFleet();
+}
 function trackMtc(time,lat,lon,destination){
   if(time===lastTime && vehicle)vehicle.getElement().classList.remove("old");
   move(time,lat,lon,false);

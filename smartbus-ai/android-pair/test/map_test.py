@@ -70,6 +70,12 @@ with sync_playwright() as p:
     assert page.locator("#hint").inner_text().endswith("IST")
     page.evaluate("trackMtc(90000,13.01,80.01,1)")
     wait_for("vehicle.getLatLng().lat===13.01")
+    page.goto("https://map.smartbus.invalid/map.html")
+    page.evaluate("init([],[],false);fleet([['id',13,80,'42','College',false],['other',13.1,80,'51','School',true]])")
+    assert page.locator(".bus").count()==2
+    page.evaluate("fleet([['id',13.05,80,'42','College',false]])")
+    assert page.locator(".bus").count()==1
+    assert page.evaluate("fleetPins.get('id').getLatLng().lat===13.05")
     assert not errors, errors
     print(
         "PASS: pin editor, three stop markers, interpolation, follow, stale state, stop focus"

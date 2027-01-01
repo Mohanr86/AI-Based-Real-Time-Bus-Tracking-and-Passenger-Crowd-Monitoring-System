@@ -55,10 +55,16 @@ final class Chennai {
     List<Route> find(String number,String from,String to) {
         String n=key(number), a=key(from), b=key(to);
         List<Route> hits=new ArrayList<>();
-        if(n.isEmpty() && (a.isEmpty() || b.isEmpty())) return hits;
+        boolean code=number.trim().startsWith("#");
+        if(n.isEmpty() && a.isEmpty() && b.isEmpty())return hits;
         for(Route r:routes)
-            if((n.isEmpty() || r.key.equals(n)) && r.matches(a,b)) hits.add(r);
+            if((code?key(r.shape.substring(4)).equals(n):n.isEmpty() || r.key.equals(n)) &&
+                (a.isEmpty() || b.isEmpty()?contains(r,a+b):r.matches(a,b))) hits.add(r);
         return hits;
+    }
+    private boolean contains(Route route,String key){
+        for(Stop stop:route.stops)if(stop.key.contains(key))return true;
+        return false;
     }
     static double km(double[][] road) {
         double m=0;

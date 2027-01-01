@@ -123,12 +123,12 @@ public final class MainActivity extends Activity {
         return input;
     }
     private void home() {
-        shown=null;
+        shown=null;fleet=false;
         requesting=false;
         driver=false;
         title("Where’s my bus?");
         if(MtcWatch.active!=null)button("Live timeline",BLUE,WHITE,v->startActivity(new Intent(this,TimelineActivity.class)));
-        text("Bus number or two stops",17,INK,true);
+        text("Bus number, route code or stop",17,INK,true);
         number=field("Bus number");
         from=field("From stop");
         to=field("To stop");
@@ -139,6 +139,8 @@ public final class MainActivity extends Activity {
             from.setText(to.getText()); to.setText(value);
         });
         button("Driver   ·   Start a trip",WHITE,BLUE,v->driverSetup());
+        button("Live fleet map · SmartBus",NAVY,WHITE,v->fleetView());
+        text("Enter one stop in From, or both stops for a direct route. MTC route codes begin with #.",14,INK,false);
         text("Choose a route and tap Arrival alert to watch your stop. MTC alerts need internet and live predictions.",14,INK,false);
         TextView source=text("MTC / CUMTA via https://reclaim.city · © OpenStreetMap contributors",14,INK,false);
         android.text.util.Linkify.addLinks(source,android.text.util.Linkify.WEB_URLS);
@@ -155,8 +157,8 @@ public final class MainActivity extends Activity {
     private void citySearch(){
         String bus=number.getText().toString().trim();
         String a=from.getText().toString().trim(), b=to.getText().toString().trim();
-        if(Chennai.key(bus).isEmpty() && (Chennai.key(a).isEmpty() || Chennai.key(b).isEmpty())){
-            notice("Enter a bus number or both stops");return;
+        if(Chennai.key(bus).isEmpty() && (Chennai.key(a).isEmpty() && Chennai.key(b).isEmpty())){
+            notice("Enter a bus number, route code or stop");return;
         }
         getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(number.getWindowToken(),0);
         title("Chennai MTC");
@@ -195,7 +197,7 @@ public final class MainActivity extends Activity {
         if(offset>0)button("Previous",WHITE,BLUE,v->cityResults(hits,offset-12,change));
         for(Chennai.Route r:hits.subList(offset,end)){
             int n=r.stops.length;
-            button(r.number+"   ·   "+n+" stops\n"+r.ends()+(n>2?"\nvia "+r.stops[n/2].name:""),
+            button(r.number+"   ·   #"+r.shape.substring(4)+"   ·   "+n+" stops\n"+r.ends()+(n>2?"\nvia "+r.stops[n/2].name:""),
                 WHITE,BLUE,v->cityDetail(r,back));
         }
         if(end<hits.size())button("Next routes",GOLD,INK,v->cityResults(hits,end,change));
@@ -226,6 +228,7 @@ public final class MainActivity extends Activity {
         text(n+" stops"+(road.length>1?String.format(Locale.ROOT,"   ·   %.1f km",Chennai.km(road)):""),16,GREEN,true);
         embedMap(labels,points,false);
         routeMap.road(road);
+        button("Share route link",WHITE,BLUE,v->Share.city(this,r.number,"route",r.number));
         button("Back to routes",WHITE,BLUE,v->back.run());
         text("Tap a stop for live arrivals",18,INK,true);
         for(int i=0;i<n;i++){
@@ -342,14 +345,142 @@ public final class MainActivity extends Activity {
         }catch(RuntimeException e){notice("Android could not start the alert. Please try again.");}
     }
 
+    private String serviceCode="";
+    private int shift,kind=3;
+    private TextView cockpitState;
+    private boolean fleet;
+    private int fleetShift=-1,fleetKind=-1;
+    private Spinner options(String[] labels,int index){
+        Spinner s=new Spinner(this);
+        s.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,labels));
+        s.setSelection(index);
+        return s;
+    }
+    private void serviceOptions(Button sender){
+        LinearLayout box=new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20),dp(8),dp(20),dp(8));
+        EditText code=new EditText(this);
+        code.setHint("Route code · defaults to bus number");
+        code.setText(serviceCode);
+        box.addView(code);
+        Spinner shiftPicker=options(Trip.SHIFTS,shift),type=options(Trip.TYPES,kind);
+        box.addView(shiftPicker);box.addView(type);
+        new AlertDialog.Builder(this).setTitle("Route, shift and fleet").setView(box)
+            .setNegativeButton("Cancel",null).setPositiveButton("Apply",(d,w)->{
+                try{
+                    String value=code.getText().toString().trim();
+                    serviceCode=value.isEmpty()?"":Trip.label(value,16);
+                    shift=shiftPicker.getSelectedItemPosition();kind=type.getSelectedItemPosition();
+                    sender.setText((value.isEmpty()?"Route code":value)+" · "+Trip.SHIFTS[shift]+" · "+Trip.TYPES[kind]);
+                }catch(IllegalArgumentException e){notice("Enter a route code up to 16 letters or digits");}
+            }).show();
+    }
+    private void cockpit(Trip t){
+        cockpitState=text("",16,NAVY,true);
+        background(cockpitState,WHITE);
+        text("Driver cockpit · use only when parked",15,INK,true);
+        Spinner stops=options(t.stops,0);
+        add(stops,8);
+        LinearLayout controls=new LinearLayout(this);
+        add(controls,10);
+        String[] actions={"Undo","Mark passed","Skip stop"};
+        for(int i:new int[]{1,2,0}){
+            final int mode=i;
+            Button b=new Button(this);
+            b.setText(actions[i]);b.setAllCaps(false);
+            b.setTextColor(i==2?0xff972728:BLUE);
+            b.setOnClickListener(v->{
+                int index=stops.getSelectedItemPosition();
+                t.mark(index,mode);
+                if(mode!=0 && index+1<t.stops.length)stops.setSelection(index+1);
+                notice(t.stops[index]+" · "+(mode==0?"Scheduled":mode==1?"Passed":"Skipped"));
+            });
+            controls.addView(b,new LinearLayout.LayoutParams(0,-2,1));
+        }
+        CheckBox auto=new CheckBox(this);
+        auto.setChecked(true);auto.setText("Auto-clear obstruction after 5 min");auto.setTextColor(INK);
+        add(auto,8);
+        auto.setOnCheckedChangeListener((v,on)->{
+            if(t.blockedUntil>System.currentTimeMillis())t.obstruction(true,on,System.currentTimeMillis());
+        });
+        button("Report obstruction",GOLD,INK,v->{
+            boolean active=t.blockedUntil>System.currentTimeMillis();
+            t.obstruction(!active,auto.isChecked(),System.currentTimeMillis());
+            notice(active?"All clear":"Obstruction reported");
+        }).setTag("obstruction");
+        button("Reset stop updates",WHITE,BLUE,v->new AlertDialog.Builder(this)
+            .setMessage("Clear all passed stops, skipped stops and obstruction alerts on this trip?")
+            .setPositiveButton("Reset",(d,w)->t.reset()).setNegativeButton("Cancel",null).show());
+    }
+    private void driverStatus(Trip t){
+        boolean alert=t.blockedUntil>System.currentTimeMillis();
+        Button toggle=body.findViewWithTag("obstruction");
+        toggle.setText(alert?"Clear obstruction":"Report obstruction");
+        StringBuilder labels=new StringBuilder(alert?"Route obstruction":"Route clear");
+        for(int i=0;i<t.stops.length;i++){
+            int bit=1<<i;
+            if(((t.passed|t.skipped)&bit)!=0)
+                labels.append("\n").append(t.stops[i]).append((t.skipped&bit)!=0?" · Skipped":" · Passed");
+        }
+        cockpitState.setText(labels);
+        cockpitState.setTextColor(alert?0xff9f2323:NAVY);
+    }
+
+    private void fleetView(){
+        fleet=true;
+        query=new String[]{"","",""};
+        title("Live fleet map");
+        cityBack=()->{closeSearch();home();};
+        button("Back to search",WHITE,BLUE,v->cityBack.run());
+        LinearLayout filters=new LinearLayout(this);
+        Spinner shifts=options(new String[]{"All shifts","Morning","Evening"},fleetShift+1);
+        Spinner types=options(new String[]{"All fleets","College","School","Company","Public"},fleetKind+1);
+        for(Spinner filter:new Spinner[]{shifts,types}){
+            filters.addView(filter,new LinearLayout.LayoutParams(0,dp(52),1));
+            filter.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
+                public void onItemSelected(AdapterView<?> a,View view,int i,long id){
+                    if(!fleet || query==null)return;
+                    fleetShift=shifts.getSelectedItemPosition()-1;fleetKind=types.getSelectedItemPosition()-1;
+                    showResults();
+                }
+                public void onNothingSelected(AdapterView<?> a){}
+            });
+        }
+        add(filters,10);
+        feedback=text("Connecting to active drivers…",15,GREEN,true);
+        embedMap(new String[0],new double[0],false);
+        text("Public SmartBus trips · self-reported by drivers. Tap a marker for route details.",14,INK,false);
+        results=new LinearLayout(this);results.setOrientation(LinearLayout.VERTICAL);add(results,8);
+        openSearch();
+    }
+    private int fleetCount;
+    private boolean visibleTrip(Trip t){
+        return !fleet || ((fleetShift<0 || fleetShift==t.shift) && (fleetKind<0 || fleetKind==t.kind)
+            && !Double.isNaN(t.liveLat));
+    }
+    private void drawFleet(){
+        org.json.JSONArray dots=new org.json.JSONArray();
+        for(Listing item:listings.values()){
+            Trip t=item.trip;
+            if(!visibleTrip(t))continue;
+            dots.put(new org.json.JSONArray().put(t.topic).put(Double.valueOf(t.liveLat)).put(Double.valueOf(t.liveLon))
+                .put(t.number).put(t.service()+" · "+t.route()).put(t.blockedUntil>System.currentTimeMillis()));
+        }
+        fleetCount=dots.length();
+        routeMap.fleet(dots);
+    }
     private void driverSetup() {
         driver=true;
+        if(from==null || via==null){
+            shift=java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)<12?0:1;
+        }
         title("Start a public trip");
         number=field("Bus number");
         from=field("From stop");
         via=field("Via stops, comma separated (optional)");
         to=field("To stop");
-        text("Public GPS sharing",17,INK,true);
+        button((serviceCode.isEmpty()?"Route code":serviceCode)+" · "+Trip.SHIFTS[shift]+" · "+Trip.TYPES[kind],WHITE,BLUE,v->serviceOptions((Button)v));
         text("Anyone can see your route, exact position and speed via EMQX’s public test relay, even when this phone is locked. Share only on duty with permission. Stop at the end of the route. Two-hour limit.",14,INK,false);
         button("Review stop pins",GOLD,INK,v->review());
         button("Back",WHITE,BLUE,v->home());
@@ -441,12 +572,15 @@ public final class MainActivity extends Activity {
         if(fresh) progress.update(fix.time,fix.lat,fix.lon,fix.speed);
         String status=!fresh?"Waiting for live GPS":progress.offRoute?"Away from the stop line · ETAs paused":
             progress.speed<=0?"Waiting for movement":"Approximate ETA · Recent GPS speed";
-        etaStatus.setText(status);
+        boolean blocked=fresh && fix.blockedUntil>System.currentTimeMillis();
+        etaStatus.setText(blocked?"Route obstruction reported · ETAs paused":status);
+        etaStatus.setTextColor(blocked?0xff992222:GREEN);
         for(int i=0;i<stopRows.length;i++){
             String timing="—";
-            if(i<progress.passed)timing="Passed";
+            if(fresh && (fix.skipped&(1<<i))!=0)timing="Skipped";
+            else if(i<progress.passed || (fresh && (fix.passed&(1<<i))!=0))timing="Passed";
             else if(fresh && i==progress.near)timing="At stop";
-            else if(fresh && progress.seconds[i]>=0){
+            else if(fresh && !blocked && progress.seconds[i]>=0){
                 long arrival=fix.time+progress.seconds[i]*1000L;
                 long minutes=(arrival-System.currentTimeMillis()+59999)/60000;
                 timing=minutes<1?"Due now":new java.text.SimpleDateFormat("h:mm a",Locale.getDefault()).format(new java.util.Date(arrival))+" · "+minutes+" min";
@@ -457,11 +591,11 @@ public final class MainActivity extends Activity {
     }
     private void search() {
         String bus=number.getText().toString().trim(), a=from.getText().toString().trim(), b=to.getText().toString().trim();
-        if (bus.isEmpty() && (a.isEmpty() || b.isEmpty())) {
-            notice("Enter a bus number or both stops"); return;
+        if (bus.isEmpty() && (a.isEmpty() && b.isEmpty())) {
+            notice("Enter a bus number, route code or stop"); return;
         }
         getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(number.getWindowToken(),0);
-        query=new String[]{bus,a,b};
+        fleet=false;query=new String[]{bus,a,b};
         title(bus.isEmpty()?a+" → "+b:"Bus "+bus);
         button("Change search",WHITE,BLUE,v->{closeSearch();home();});
         text("Live buses   ·   Driver-reported",17,INK,true);
@@ -475,11 +609,12 @@ public final class MainActivity extends Activity {
         if (query==null || scan!=null) return;
         listings.clear();
         results.removeAllViews();
+        if(fleet)drawFleet();
         scan=new Discovery();
         scan.start();
     }
     private void closeSearch() {
-        query=null;
+        query=null;fleet=false;
         pauseSearch();
     }
     private void pauseSearch() {
@@ -514,7 +649,8 @@ public final class MainActivity extends Activity {
                             if(old!=null && old.trip.announced>=t.announced) return;
                             if(old==null && listings.size()>=100) return;
                             listings.put(t.topic,new Listing(t,data));
-                            if(old==null) showResults();
+                            if(old==null || (fleet && old.trip.blockedUntil!=t.blockedUntil))showResults();
+                            else if(fleet)drawFleet();
                         });
                     }
                 } catch(java.io.IOException offline) {
@@ -526,10 +662,12 @@ public final class MainActivity extends Activity {
     }
     private void showResults() {
         results.removeAllViews();
+        if(fleet)drawFleet();
         for(Listing entry:listings.values()) {
             Trip t=entry.trip;
+            if(!visibleTrip(t))continue;
             Button select=new Button(this);
-            select.setText(t.number+"   ·   Live   ·   "+t.shortId()+"\n"+t.route()+"\nTrack bus →");
+            select.setText(t.number+"   ·   Live   ·   "+t.shortId()+"\n"+t.service()+"\n"+t.route()+"\nTrack bus →");
             select.setGravity(Gravity.START);
             select.setAllCaps(false);
             select.setTextColor(INK);
@@ -540,6 +678,7 @@ public final class MainActivity extends Activity {
                 if(current==null || System.currentTimeMillis()-current.trip.announced>25000) {
                     notice("Trip no longer live"); return;
                 }
+                boolean wasFleet=fleet;
                 selected=current;
                 closeSearch();
                 title("Follow "+t.number);
@@ -547,7 +686,8 @@ public final class MainActivity extends Activity {
                 text("Vehicle "+t.shortId()+" · Check this label on the driver’s screen if several buses share a number.",14,INK,false);
                 text("Stand at your boarding stop. Your first GPS fix pins the alert point on this phone. Receive notifications within 1 km and 150 m, including in the background.",16,INK,false);
                 button("Pin my stop & notify me",GOLD,INK,w->begin());
-                button("Back to results",WHITE,BLUE,w->search());
+                button("Back to results",WHITE,BLUE,w->{if(wasFleet)fleetView();else search();});
+                button("Share live link",WHITE,BLUE,w->Share.trip(this,t));
             });
             LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);
             p.topMargin=dp(10);
@@ -560,6 +700,7 @@ public final class MainActivity extends Activity {
         if (requesting || Journey.active!=null) return;
         Intent i=new Intent(this,Journey.class).putExtra("driver",driver);
         if(driver) {
+            i.putExtra("code",serviceCode.isEmpty()?routeNumber:serviceCode).putExtra("shift",shift).putExtra("kind",kind);
             i.putExtra("number",routeNumber).putExtra("stops",names).putExtra("pins",pins);
         } else {
             if (System.currentTimeMillis()-selected.trip.announced>25000) {
@@ -616,6 +757,7 @@ public final class MainActivity extends Activity {
         text(trip.room.route(),16,INK,false);
         detail=text("",16,INK,false);
         coordinates=text("",14,INK,false);
+        if(trip.driver)cockpit(trip.room);
         if (!trip.driver) {
             embedMap(trip.room.stops,trip.room.pins,false);
             progress=new Progress(trip.room.pins);
@@ -631,6 +773,8 @@ public final class MainActivity extends Activity {
                 stopRows[i].setGravity(Gravity.START);
             }
         }
+        text(trip.room.service(),14,INK,true);
+        button("Share live link",BLUE,WHITE,v->Share.trip(this,trip.room));
         button(trip.driver?"Stop sharing":"Stop following",0xffffe4e4,0xff982532,
             v->stopService(new Intent(this,Journey.class)));
         text("Stay safe. Only operate your phone while stationary.",13,INK,false);
@@ -639,7 +783,7 @@ public final class MainActivity extends Activity {
         public void run() {
             if(scan!=null) {
                 if(listings.values().removeIf(v->System.currentTimeMillis()-v.trip.announced>25000)) showResults();
-                feedback.setText(listings.isEmpty()?scan.status:listings.size()+" matching · Select a bus below");
+                feedback.setText(listings.isEmpty()?scan.status:(fleet?fleetCount:listings.size())+" matching · Select a bus below");
             }
             Journey trip=Journey.active;
             if (trip!=shown) {
@@ -650,7 +794,7 @@ public final class MainActivity extends Activity {
                 Location local=trip.local;
                 Trip.Fix bus=trip.remote;
                 boolean fresh=trip.fresh(bus);
-                if (!trip.driver) mapStatus(trip,bus,fresh);
+                if (!trip.driver) mapStatus(trip,bus,fresh);else driverStatus(trip.room);
                 String accuracy=local==null?"Finding GPS outdoors…":String.format(Locale.US,"%s · ±%.0f m",trip.driver?"Phone GPS":"Stop pinned",local.getAccuracy());
                 detail.setText(trip.link+"  ·  "+accuracy);
                 if (trip.driver) coordinates.setText("Your GPS is public while sharing. Stop sharing when off duty.");

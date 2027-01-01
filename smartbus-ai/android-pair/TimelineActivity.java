@@ -33,7 +33,7 @@ public final class TimelineActivity extends Activity {
     }
     private void action(LinearLayout bar,String name,View.OnClickListener click){
         Button b=new Button(this);
-        b.setText(name);b.setAllCaps(false);b.setOnClickListener(click);
+        b.setText(name);b.setAllCaps(false);b.setTextSize(13);b.setPadding(0,0,0,0);b.setOnClickListener(click);
         bar.addView(b,new LinearLayout.LayoutParams(0,-2,1));
     }
     @Override public void onCreate(Bundle state){
@@ -60,6 +60,7 @@ public final class TimelineActivity extends Activity {
             if(watch!=null)startActivity(new Intent(this,MtcMapActivity.class).setData(
                 Uri.parse("https://maps.reclaim.city/mapsv2/").buildUpon().appendQueryParameter("bus",watch.vehicle).build()));
         });
+        action(bar,"Share",v->{MtcWatch w=MtcWatch.active;if(w!=null)Share.city(this,w.label,"bus",w.vehicle);});
         action(bar,"Stop",v->{stopService(new Intent(this,MtcWatch.class));finish();});
         TextView key=text("Stops in order   ·   ETA in IST   ·   ≈ estimated   ·   — unavailable",12,NAVY);
         key.setBackgroundColor(0xffe5edff);

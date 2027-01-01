@@ -165,7 +165,7 @@ public final class MtcWatch extends Service {
         c.setConnectTimeout(12000);
         c.setReadTimeout(20000);
         c.setInstanceFollowRedirects(false);
-        c.setRequestProperty("User-Agent","SmartBusLive/5.4 (org.smartbus.chennai.lite)");
+        c.setRequestProperty("User-Agent","SmartBusLive/6.0 (org.smartbus.chennai.lite)");
         if(c.getResponseCode()!=200){c.disconnect();throw new IOException("Map unavailable");}
         return new BufferedReader(new InputStreamReader(c.getInputStream(),"UTF-8"));
     }

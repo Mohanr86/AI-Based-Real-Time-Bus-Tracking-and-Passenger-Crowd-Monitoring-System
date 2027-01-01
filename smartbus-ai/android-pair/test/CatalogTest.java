@@ -12,7 +12,10 @@ public class CatalogTest {
         assert first.ends().equals("Island Ground → Kilambakkam Bus Terminus"):first.ends();
         assert c.find("","high court","Kilambakkam").contains(first);
         assert !c.find("","Kilambakkam","high court").contains(first);
-        assert c.find("","Island","").isEmpty();
+        assert c.find("","Island","").contains(first);
+        assert c.find("","Kilambakkam","").contains(first);
+        assert c.find("#115","","").contains(first);
+        assert c.find("","","").isEmpty();
         assert c.find("invalid","Island","Kilambakkam").isEmpty();
         Set<String> numbers=new HashSet<>();
         int missing=0;
