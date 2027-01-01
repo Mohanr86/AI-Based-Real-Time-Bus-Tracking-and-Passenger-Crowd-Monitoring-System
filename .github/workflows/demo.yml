@@ -1,0 +1,37 @@
+name: Record SmartBus walkthrough
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  trip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v6
+      - name: Prepare Android SDK and emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;37.0.0" "platforms;android-37.0"
+      - name: Build isolated passenger copy
+        working-directory: smartbus-ai
+        run: |
+          cp -r android-pair /tmp/pair-client
+          sed -i 's/package="org.smartbus.chennai.lite"/package="org.smartbus.chennai.passenger"/' /tmp/pair-client/AndroidManifest.xml
+          sed -i 's|apk=../releases/SmartBus-Pair.apk|apk=/tmp/passenger.apk|' /tmp/pair-client/build.sh
+          python3 android-pair/test/demo_fixture.py
+          /tmp/pair-client/build.sh
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: false
+          script: smartbus-ai/android-pair/test/demo.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smartbus-demo
+          path: /tmp/demo/
+          retention-days: 2
