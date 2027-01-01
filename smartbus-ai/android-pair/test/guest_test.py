@@ -12,6 +12,10 @@ with sync_playwright() as p:
         response=page.goto(url+"#bus=TEST&key="+quote(key,safe=""),wait_until="domcontentloaded",timeout=60000)
         print("::notice::Guest link HTTP",response.status)
         print("::notice::Page title",page.title()[:80],"content"," ".join(page.locator("body").inner_text().split())[:250])
+        if "External Content Notice" in page.title():
+            page.get_by_text("Open the page",exact=True).first.click(timeout=12000)
+            page.wait_for_timeout(5000)
+            print("::notice::After confirmation",page.title()[:70],"fragment present", "#bus=" in page.url," ".join(page.locator("body").inner_text().split())[:180])
         page.wait_for_function('document.body.innerText.includes("Last GPS")',timeout=55000)
         assert page.locator(".pin").count()==1
         print("::notice::Received and verified live test vehicle on guest map")
