@@ -70,5 +70,9 @@ final class RouteMap extends WebView {
         pending=fresh?"move("+fix.time+","+fix.lat+","+fix.lon+",false)":"move(0,0,0,true)";
         run(pending);
     }
+    void track(MtcBus bus,int destination,boolean fresh){
+        pending=fresh?"trackMtc("+bus.fix*1000+","+bus.lat+","+bus.lon+","+destination+")":"move(0,0,0,true)";
+        run(pending);
+    }
     void release(){closed=true;stopLoading();destroy();}
 }

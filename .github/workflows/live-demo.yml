@@ -1,0 +1,39 @@
+name: Record a live MTC journey
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  trip:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - name: Prepare Android SDK and emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;37.0.0" "platforms;android-37.0"
+      - name: Build with automatic selection of a real bus
+        working-directory: smartbus-ai/android-pair
+        run: |
+          python3 test/live_setup.py
+          ./build.sh
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: false
+          script: smartbus-ai/android-pair/test/live.sh
+      - name: Assemble real timeline and alert captures
+        run: |
+          bash smartbus-ai/android-pair/test/live_video.sh
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f smartbus-ai/docs/SmartBus-live.mp4
+          git commit -m "Record actual MTC GPS, stop predictions and arrival notifications"
+          git push origin HEAD:refs/heads/recording-$GITHUB_RUN_ID

@@ -16,6 +16,9 @@ public final class TimelineActivity extends Activity {
     private ScrollView scroll;
     private LinearLayout root;
     private Timeline data;
+    private RouteMap routeMap;
+    private long shownFix=-1;
+    private boolean shownFresh;
     private double last=-1;
     private int row;
     private boolean seen;
@@ -65,6 +68,18 @@ public final class TimelineActivity extends Activity {
 
     private void populate(Timeline t){
         data=t;last=-1;
+        if(routeMap!=null){root.removeView(routeMap);routeMap.release();}
+        String[] names=new String[t.stops.size()];
+        double[] pins=new double[names.length*2];
+        for(int i=0;i<names.length;i++){
+            Chennai.Stop stop=t.stops.get(i);
+            names[i]=stop.name;
+            pins[2*i]=stop.lat;
+            pins[2*i+1]=stop.lon;
+        }
+        shownFix=-1;
+        routeMap=new RouteMap(this,names,pins,false);
+        root.addView(routeMap,3,new LinearLayout.LayoutParams(-1,Math.min(dp(270),root.getHeight()/3)));
         scroll.removeAllViews();
         FrameLayout stack=new FrameLayout(this);
         scroll.addView(stack);
@@ -117,6 +132,11 @@ public final class TimelineActivity extends Activity {
     private void render(Timeline t,boolean fresh){
         long now=System.currentTimeMillis()/1000;
         if(data!=t)populate(t);
+        if(t.bus!=null && (shownFix!=t.bus.fix || fresh!=shownFresh)){
+            shownFix=t.bus.fix;
+            shownFresh=fresh;
+            routeMap.track(t.bus,t.destination,fresh);
+        }
         for(int i=0;i<times.length;i++){
             String eta=t.eta(i,now,fresh);
             if(!eta.contentEquals(times[i].getText()))times[i].setText(eta);
@@ -141,7 +161,7 @@ public final class TimelineActivity extends Activity {
                 title.setText("Live timeline · "+w.label);
                 Timeline t=w.timeline;
                 boolean live=w.fresh && t!=null && t.bus!=null && MtcArrival.fresh(t.bus.fix,System.currentTimeMillis()/1000);
-                summary.setText(w.fresh && !live?"Waiting for fresh GPS":w.status);
+                summary.setText(w.fresh && !live?"Waiting for fresh GPS":w.status.replaceAll("(?m)^[-0-9.]+, [-0-9.]+\\n?", ""));
                 if(t!=null)render(t,live);
             }else if(seen || data!=null){
                 boolean arrived=data!=null && data.reached;
@@ -152,6 +172,10 @@ public final class TimelineActivity extends Activity {
             root.postDelayed(this,1000);
         }
     };
+    @Override protected void onDestroy(){
+        if(routeMap!=null){root.removeView(routeMap);routeMap.release();}
+        super.onDestroy();
+    }
     @Override protected void onResume(){super.onResume();root.post(refresh);}
     @Override protected void onPause(){root.removeCallbacks(refresh);super.onPause();}
 }

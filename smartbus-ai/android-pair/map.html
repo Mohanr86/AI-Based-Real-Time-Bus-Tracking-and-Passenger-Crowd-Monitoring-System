@@ -94,4 +94,17 @@ function move(time,lat,lon,stale){
   lastTime=time;
   if(following)map.panTo(target);
 }
+let mtcStarted=false;
+function trackMtc(time,lat,lon,destination){
+  if(time===lastTime && vehicle)vehicle.getElement().classList.remove("old");
+  move(time,lat,lon,false);
+  hint.textContent="GPS · "+new Date(time).toLocaleTimeString("en-GB",{timeZone:"Asia/Kolkata"})+" IST";
+  if(!mtcStarted){
+    mtcStarted=true;
+    markers[destination].getElement().classList.add("current");
+    const bounds=L.latLngBounds([[lat,lon],coords[destination]]);
+    map.fitBounds(bounds,{padding:[50,50],maxZoom:16,animate:false});
+    if(map.getZoom()<14)map.setView([lat,lon],15,{animate:false});
+  }else if(!map.getBounds().pad(-0.1).contains([lat,lon]))map.panTo([lat,lon]);
+}
 </script></body></html>
