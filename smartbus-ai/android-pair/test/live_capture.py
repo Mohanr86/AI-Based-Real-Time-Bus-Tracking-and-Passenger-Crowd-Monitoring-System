@@ -35,12 +35,12 @@ def choose():
             stops=routes[code]["d"][0]["s"]
             for idx,delta in zip(v[7][::2],v[7][1::2]):
                 eta=v[5]+delta-time.time()
-                if not 75<eta<165 or not 2<=idx<len(stops)-1:continue
+                if not 100<eta<170 or not 2<=idx<len(stops)-1:continue
                 stop=stops[idx]
                 if not 480<dist(v,stop)<1000 or dist(a,stop)-dist(v,stop)<70:continue
                 if len(stop[1])>25 or not re.fullmatch("[A-Za-z0-9 .()-]+",stop[1]):continue
                 if dist(stop,stops[idx+1])<400 or dist(stop,stops[idx-1])<350:continue
-                score=abs(eta-105)+abs(dist(v,stop)-720)/25+len(stop[1])
+                score=abs(eta-135)+abs(dist(v,stop)-900)/25+len(stop[1])
                 choices.append((score,code,key,idx,stop))
         if choices:return min(choices)
         old=current
@@ -54,7 +54,19 @@ shell("wm","density","350")
 shell("settings","put","system","font_scale","1.0")
 out=Path("/tmp/live")
 out.mkdir(exist_ok=True)
+def clear_launcher_warning():
+    import xml.etree.ElementTree as ET
+    if "Quickstep" not in shell("dumpsys","window","windows"):return
+    shell("uiautomator","dump","/sdcard/check.xml")
+    xml=shell("cat","/sdcard/check.xml")
+    if "Quickstep isn't responding" in xml:
+        wait=ET.fromstring(xml).find(".//node[@text='Wait']")
+        if wait is not None:
+            x,y,u,v=map(int,re.findall(r"\d+",wait.get("bounds")))
+            shell("input","tap",str((x+u)//2),str((y+v)//2))
+            time.sleep(1)
 def capture(tag):
+    clear_launcher_warning()
     (out/(tag+".png")).write_bytes(adb("exec-out","screencap","-p"))
 for attempt in range(4):
     for path in out.glob("*.png"):path.unlink()
@@ -65,6 +77,8 @@ for attempt in range(4):
     shell("am","start","-n",pkg+"/.MainActivity","--es","bus",str(bus),"--es","code",code,
           "--es","number",numbers[code],"--es","lat",str(stop[2]),"--es","lon",str(stop[3]),
           "--es","stop",stop[1],"--ei","index",str(idx))
+    time.sleep(2)
+    clear_launcher_warning()
     start=time.monotonic()
     seen=set()
     nearby=False
@@ -116,10 +130,10 @@ for attempt in range(4):
     if nearby and (len(seen)>=2 or arrived):
         import shutil
         best=Path("/tmp/best")
-        if arrived or not best.exists() or len(seen)>len(list(best.glob("*gps.png"))):
+        if not best.exists() or (arrived and len(seen)>=2) or (not (best/"z-notification.png").exists() and (arrived or len(seen)>len(list(best.glob("*gps.png"))))):
             if best.exists():shutil.rmtree(best)
             shutil.copytree(out,best)
-        if arrived:break
+        if arrived and len(seen)>=2:break
     time.sleep(30)
 if not Path("/tmp/best").exists():raise RuntimeError("No confirmed GPS updates")
 print("::notice::Reviewed capture includes final arrival",Path("/tmp/best/z-notification.png").exists())
