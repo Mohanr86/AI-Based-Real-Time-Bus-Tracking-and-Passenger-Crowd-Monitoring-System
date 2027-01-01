@@ -16,7 +16,7 @@ def shell(*args):
 
 
 def find(pattern, retry=None):
-    for _ in range(9):
+    for attempt in range(12):
         shell("uiautomator", "dump", "/sdcard/window.xml")
         root = ET.fromstring(shell("cat", "/sdcard/window.xml"))
         # An overloaded emulator sometimes displays the stock launcher ANR over the test.
@@ -31,11 +31,10 @@ def find(pattern, retry=None):
                 pattern, node.get("content-desc", "")
             ):
                 return node
-        if retry:
+        if retry and attempt%3==0:
             for node in root.iter("node"):
                 if re.search(retry, node.get("text", "")):
                     click(node)
-                    retry=None
                     break
         time.sleep(0.5)
     items = [

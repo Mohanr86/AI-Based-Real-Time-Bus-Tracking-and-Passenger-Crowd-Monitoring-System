@@ -123,7 +123,7 @@ public final class MainActivity extends Activity {
         return input;
     }
     private void home() {
-        shown=null;fleet=false;
+        shown=null;fleet=false;backup=false;kind=3;serviceCode="";via=null;
         requesting=false;
         driver=false;
         title("Where’s my bus?");
@@ -140,6 +140,7 @@ public final class MainActivity extends Activity {
         });
         button("Driver   ·   Start a trip",WHITE,BLUE,v->driverSetup());
         button("Live fleet map · SmartBus",NAVY,WHITE,v->fleetView());
+        button("Browse Chennai stops",WHITE,BLUE,v->browseStops());
         text("Enter one stop in From, or both stops for a direct route. MTC route codes begin with #.",14,INK,false);
         text("Choose a route and tap Arrival alert to watch your stop. MTC alerts need internet and live predictions.",14,INK,false);
         TextView source=text("MTC / CUMTA via https://reclaim.city · © OpenStreetMap contributors",14,INK,false);
@@ -152,6 +153,42 @@ public final class MainActivity extends Activity {
     @Override public void onBackPressed(){
         if(cityBack!=null) cityBack.run();
         else super.onBackPressed();
+    }
+
+    private void browseStops(){
+        int token=screen;
+        new Thread(()->{
+            java.util.Set<String> all=new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+            try(java.io.BufferedReader r=new java.io.BufferedReader(new java.io.InputStreamReader(getAssets().open("chennai.tsv"),"UTF-8"))){
+                String row;
+                while((row=r.readLine())!=null && row.startsWith("S\t"))all.add(row.split("\t")[2]);
+            }catch(java.io.IOException e){runOnUiThread(()->notice("Could not read stops"));return;}
+            runOnUiThread(()->{
+                if(screen!=token || isFinishing() || isDestroyed())return;
+                LinearLayout box=new LinearLayout(this);
+                box.setOrientation(LinearLayout.VERTICAL);
+                EditText filter=new EditText(this);filter.setHint("Search stops");filter.setSingleLine(true);
+                box.addView(filter);
+                ListView list=new ListView(this);
+                ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_list_item_1,new java.util.ArrayList<>(all));
+                list.setAdapter(adapter);
+                box.addView(list,new LinearLayout.LayoutParams(-1,dp(320)));
+                filter.addTextChangedListener(new android.text.TextWatcher(){
+                    public void beforeTextChanged(CharSequence s,int a,int b,int c){}
+                    public void onTextChanged(CharSequence s,int a,int b,int c){adapter.getFilter().filter(s);}
+                    public void afterTextChanged(android.text.Editable s){}
+                });
+                AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Choose a stop").setView(box)
+                    .setNegativeButton("Cancel",null).show();
+                list.setOnItemClickListener((a,v,i,id)->{
+                    String stop=adapter.getItem(i);dialog.dismiss();
+                    new AlertDialog.Builder(this).setTitle(stop).setItems(new String[]{"All routes at this stop","Set From","Set To"},(d,w)->{
+                        if(w==2)to.setText(stop);else from.setText(stop);
+                        if(w==0){number.setText("");to.setText("");citySearch();}
+                    }).show();
+                });
+            });
+        }).start();
     }
 
     private void citySearch(){
@@ -364,7 +401,7 @@ public final class MainActivity extends Activity {
         code.setHint("Route code · defaults to bus number");
         code.setText(serviceCode);
         box.addView(code);
-        Spinner shiftPicker=options(Trip.SHIFTS,shift),type=options(Trip.TYPES,kind);
+        Spinner shiftPicker=options(Trip.SHIFTS,shift),type=options(java.util.Arrays.copyOf(Trip.TYPES,4),kind);
         box.addView(shiftPicker);box.addView(type);
         new AlertDialog.Builder(this).setTitle("Route, shift and fleet").setView(box)
             .setNegativeButton("Cancel",null).setPositiveButton("Apply",(d,w)->{
@@ -435,7 +472,7 @@ public final class MainActivity extends Activity {
         button("Back to search",WHITE,BLUE,v->cityBack.run());
         LinearLayout filters=new LinearLayout(this);
         Spinner shifts=options(new String[]{"All shifts","Morning","Evening"},fleetShift+1);
-        Spinner types=options(new String[]{"All fleets","College","School","Company","Public"},fleetKind+1);
+        Spinner types=options(new String[]{"All fleets","College","School","Company","Public","Passenger backup"},fleetKind+1);
         for(Spinner filter:new Spinner[]{shifts,types}){
             filters.addView(filter,new LinearLayout.LayoutParams(0,dp(52),1));
             filter.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
@@ -748,16 +785,57 @@ public final class MainActivity extends Activity {
         else permissionsHelp();
     }
 
+    private Trip reuse;
+    private boolean backup;
+    private void prepareNext(Journey prior,boolean passenger){
+        new AlertDialog.Builder(this)
+            .setTitle(passenger?"Share from this bus?":"Start a fresh shift?")
+            .setMessage(passenger?
+                "Only continue if you are on board and authorized. Following stops now. On the next screen you can start a new public passenger trip with its own link. Your exact GPS will be public until you stop sharing.":
+                "End this shift and prepare a new trip. The next trip has a new link and clears all stop updates and alerts. You can reverse the route before sharing.")
+            .setPositiveButton("End and review",(d,w)->{
+                if(Journey.active!=prior)return;
+                reuse=prior.room;
+                backup=passenger;
+                stopService(new Intent(this,Journey.class));
+            }).setNegativeButton("Cancel",null).show();
+    }
+
+    private void reviewNext(){
+        Trip old=reuse;
+        reuse=null;shown=null;requesting=false;
+        driver=true;
+        names=old.stops.clone();pins=old.pins.clone();
+        routeNumber=old.number;serviceCode=old.code;
+        shift=backup?old.shift:1-old.shift;
+        kind=backup?4:old.kind;
+        title(backup?"Passenger GPS backup":Trip.SHIFTS[shift]+" shift");
+        cityBack=()->home();
+        text(routeNumber+" · "+serviceCode+" · "+Trip.TYPES[kind],17,NAVY,true);
+        TextView path=text(old.route(),16,INK,true);
+        if(!backup)button("Reverse stops",WHITE,BLUE,v->{
+            for(int i=0,j=names.length-1;i<j;i++,j--){
+                String name=names[i];names[i]=names[j];names[j]=name;
+                for(int k=0;k<2;k++){
+                    double a=pins[2*i+k];pins[2*i+k]=pins[2*j+k];pins[2*j+k]=a;
+                }
+            }
+            path.setText(android.text.TextUtils.join(" → ",names));
+        });
+        text("This starts a new public trip. Anyone can see this phone’s precise location and speed on the public relay, even when locked. Stop before leaving the bus.",16,INK,false);
+        button("Share my GPS publicly",GOLD,INK,v->begin());
+        button("Cancel",WHITE,BLUE,v->home());
+    }
     private void tracking(Journey trip) {
         shown=trip;
-        title(trip.driver?"Driver  /  On duty":"My boarding stop");
+        title(trip.driver?(trip.room.kind==4?"Passenger GPS · Public":"Driver  /  On duty"):"My boarding stop");
         state=text("",22,GREEN,true);
         background(state,WHITE);
         text(trip.room.number+"   ·   Vehicle "+trip.room.shortId(),18,INK,true);
         text(trip.room.route(),16,INK,false);
         detail=text("",16,INK,false);
         coordinates=text("",14,INK,false);
-        if(trip.driver)cockpit(trip.room);
+        if(trip.driver && trip.room.kind!=4)cockpit(trip.room);
         if (!trip.driver) {
             embedMap(trip.room.stops,trip.room.pins,false);
             progress=new Progress(trip.room.pins);
@@ -775,6 +853,8 @@ public final class MainActivity extends Activity {
         }
         text(trip.room.service(),14,INK,true);
         button("Share live link",BLUE,WHITE,v->Share.trip(this,trip.room));
+        if(!trip.driver)button("On board · GPS backup",WHITE,BLUE,v->prepareNext(trip,true));
+        else if(trip.room.kind!=4)button("End shift · Prepare "+Trip.SHIFTS[1-trip.room.shift],WHITE,BLUE,v->prepareNext(trip,false));
         button(trip.driver?"Stop sharing":"Stop following",0xffffe4e4,0xff982532,
             v->stopService(new Intent(this,Journey.class)));
         text("Stay safe. Only operate your phone while stationary.",13,INK,false);
@@ -787,14 +867,14 @@ public final class MainActivity extends Activity {
             }
             Journey trip=Journey.active;
             if (trip!=shown) {
-                if (trip==null) home(); else tracking(trip);
+                if(trip!=null)tracking(trip);else if(reuse!=null)reviewNext();else home();
             }
             if (trip!=null) {
                 state.setText(trip.status());
                 Location local=trip.local;
                 Trip.Fix bus=trip.remote;
                 boolean fresh=trip.fresh(bus);
-                if (!trip.driver) mapStatus(trip,bus,fresh);else driverStatus(trip.room);
+                if (!trip.driver) mapStatus(trip,bus,fresh);else if(trip.room.kind!=4)driverStatus(trip.room);
                 String accuracy=local==null?"Finding GPS outdoors…":String.format(Locale.US,"%s · ±%.0f m",trip.driver?"Phone GPS":"Stop pinned",local.getAccuracy());
                 detail.setText(trip.link+"  ·  "+accuracy);
                 if (trip.driver) coordinates.setText("Your GPS is public while sharing. Stop sharing when off duty.");

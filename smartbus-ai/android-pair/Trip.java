@@ -16,7 +16,7 @@ final class Trip {
     private final PrivateKey signer;
     private long lastTime;
     static final String[] SHIFTS={"Morning","Evening"};
-    static final String[] TYPES={"College","School","Company","Public"};
+    static final String[] TYPES={"College","School","Company","Public","Passenger backup"};
     String code;
     int shift,kind=3;
     volatile int passed,skipped;
