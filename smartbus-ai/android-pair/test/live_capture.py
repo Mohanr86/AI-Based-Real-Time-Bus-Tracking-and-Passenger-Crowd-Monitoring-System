@@ -35,11 +35,11 @@ def choose():
             stops=routes[code]["d"][0]["s"]
             for idx,delta in zip(v[7][::2],v[7][1::2]):
                 eta=v[5]+delta-time.time()
-                if not 65<eta<170 or not 2<=idx<len(stops)-1:continue
+                if not 75<eta<165 or not 2<=idx<len(stops)-1:continue
                 stop=stops[idx]
-                if not 450<dist(v,stop)<1200 or dist(a,stop)-dist(v,stop)<70:continue
+                if not 480<dist(v,stop)<1000 or dist(a,stop)-dist(v,stop)<70:continue
                 if len(stop[1])>25 or not re.fullmatch("[A-Za-z0-9 .()-]+",stop[1]):continue
-                if not any(0<=j<idx and v[5]+dt>time.time()+15 for j,dt in zip(v[7][::2],v[7][1::2])):continue
+                if dist(stop,stops[idx+1])<400 or dist(stop,stops[idx-1])<350:continue
                 score=abs(eta-105)+abs(dist(v,stop)-720)/25+len(stop[1])
                 choices.append((score,code,key,idx,stop))
         if choices:return min(choices)
@@ -56,7 +56,7 @@ out=Path("/tmp/live")
 out.mkdir(exist_ok=True)
 def capture(tag):
     (out/(tag+".png")).write_bytes(adb("exec-out","screencap","-p"))
-for attempt in range(3):
+for attempt in range(4):
     for path in out.glob("*.png"):path.unlink()
     _,code,bus,idx,stop=choose()
     print("::notice::Selected route",numbers[code],"to",stop[1],"using two GPS reports",flush=True)
@@ -69,7 +69,7 @@ for attempt in range(3):
     seen=set()
     nearby=False
     arrived=False
-    while time.monotonic()-start<205:
+    while time.monotonic()-start<230:
         time.sleep(2)
         notes=shell("dumpsys","notification","--noredact")
         if "Destination reached" in notes and len(seen)>=1:
@@ -86,21 +86,34 @@ for attempt in range(3):
         if not nearby and "MTC bus nearby" in notes:
             nearby=True
             time.sleep(1)
-            capture("000-nearby")
+            shell("cmd","statusbar","expand-notifications")
+            time.sleep(1.2)
+            capture("001-nearby")
+            shell("cmd","statusbar","collapse")
+            time.sleep(1.5)
         matches=re.findall(r'GPS (\d\d:\d\d:\d\d)',notes)
-        if not matches or matches[-1] in seen:
-            shell("uiautomator","dump","/sdcard/ui.xml")
-            matches=re.findall(r'GPS (\d\d:\d\d:\d\d)',shell("cat","/sdcard/ui.xml"))
+        shell("uiautomator","dump","/sdcard/ui.xml")
+        xml=shell("cat","/sdcard/ui.xml")
+        matches=re.findall(r'GPS (\d\d:\d\d:\d\d)',xml) or matches
+        if "Destination reached" in xml:
+            capture("z-final")
+            shell("cmd","statusbar","expand-notifications")
+            time.sleep(1)
+            capture("z-notification")
+            shell("cmd","statusbar","collapse")
+            arrived=True
+            break
         if matches and matches[-1] not in seen:
             stamp=matches[-1]
             seen.add(stamp)
             time.sleep(6 if len(seen)==1 else 2)
             capture("%03d-gps"%len(seen))
+        if len(seen)>=2 and time.monotonic()-start>170 and "ETA unavailable" in notes:break
         if not seen and time.monotonic()-start>70:break
         if not matches and len(seen)>1 and "No fresh GPS" in notes:break
     print("::notice::Distinct GPS timestamps",len(seen),"nearby",nearby,"arrival",arrived,flush=True)
     shell("am","force-stop",pkg)
-    if nearby and len(seen)>=2:
+    if nearby and (len(seen)>=2 or arrived):
         import shutil
         best=Path("/tmp/best")
         if arrived or not best.exists() or len(seen)>len(list(best.glob("*gps.png"))):
